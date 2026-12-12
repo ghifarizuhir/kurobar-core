@@ -32,7 +32,7 @@ npm --prefix landing run build
 - `app/src-tauri/src/lib.rs` registers every Tauri command in `invoke_handler!`; a new command must be added there or `invoke()` rejects.
 - Backend modules: `window/` (overlay + input region), `platform/` (`PlatformProvider`, Linux vs Windows), `storage/` (SQLite), `voice/`, `ai_usage/`, `config/`.
 - OS behavior is split by `#[cfg]`: `platform/linux.rs` shells out to `gdbus`, `wpctl`, `pw-record`, `ffplay`; `platform/windows.rs` uses the `windows` crate (SMTC, WASAPI, Win32). Keep both in sync when adding OS behavior.
-- `app/src/core/types.ts` is the canonical `NOTCH_GEOMETRY`. The landing `PillStage.svelte` mirrors those sizes; update both when adding or changing a state.
+- `app/src/core/types.ts` is the canonical `NOTCH_GEOMETRY`; the landing mirrors it in `landing/src/lib/pill.ts` (consumed by `PillStage.svelte`). Update both when adding or changing a state.
 - `notch-mvp/` holds design intent and the FigCraft source (`notch-mvp.figcraft`); code wins if `ARCHITECTURE.md`/`PLAN.md` disagree (e.g. Linux media uses `gdbus`, not zbus).
 - `reference/` is gitignored local research. Never commit it or treat `reference/Holm/AGENTS.md` as repo instructions.
 
@@ -50,7 +50,7 @@ npm --prefix landing run build
 ## Landing specifics
 
 - The hero notch is live HTML/SVG (`NotchDemo.svelte`) over the clean desktop export (`hero-desktop-clean@2x.webp`); don't bake the notch into the image. It auto-loops and pauses offscreen/hidden/reduced-motion.
-- Section 02 (`InteractiveStates.svelte` + `PillStage.svelte`) is one live stage with three tabs and must show real app states/copy, not invented ones. `prefers-reduced-motion` keeps it static; tabs remain usable.
+- Section 02 (`InteractiveStates.svelte` + `PillStage.svelte`) is a full-bleed sticky stage driven by scroll progress through three chapters: Collapse, Ambient, Voice. It must keep showing real app states/copy, not invented ones. The nav darkens via `data-nav-theme`; `prefers-reduced-motion` falls back to stacked chapters.
 - Copy lives in `landing/src/lib/content.ts`; tests assert exact strings, counts, and image dimensions, so update `content.test.ts` with content changes.
 - Landing tests render via `svelte/server` in a Node environment (`landing/vitest.config.ts`); `onMount` and browser APIs do not execute in tests.
 - FigCraft is the visual source; exports live in `landing/src/assets/figcraft/` and `notch/`. When exporting the clean hero, hide the notch mount with `opacity: 0`, not `visible: false`, or auto-layout moves the Windows taskbar to the top.
