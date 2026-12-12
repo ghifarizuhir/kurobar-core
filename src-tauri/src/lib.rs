@@ -40,6 +40,7 @@ pub fn run() {
                 let _ = window::position_top_center(&main_win);
                 let _ = window::apply_input_region(&main_win, 150.0, 30.0);
             }
+            window::spawn_monitor_watcher(app.handle().clone());
             window::spawn_cursor_look_watcher(app.handle().clone());
             Ok(())
         })
