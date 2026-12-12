@@ -1,6 +1,6 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "KuroBar",
+  "productName": "kurobar",
   "version": "0.1.0",
   "identifier": "com.kurobar.app",
   "build": {
@@ -14,7 +14,7 @@
     "windows": [
       {
         "label": "main",
-        "title": "KuroBar",
+        "title": "kurobar",
         "width": 560,
         "height": 284,
         "resizable": false,

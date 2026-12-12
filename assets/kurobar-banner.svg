@@ -103,9 +103,9 @@
       </g>
     </g>
 
-    <!-- Main Title: KuroBar -->
+    <!-- Main Title: kurobar -->
     <text x="600" y="168" text-anchor="middle" fill="#0D1117" font-family="system-ui, -apple-system, 'Segoe UI', Inter, sans-serif" font-size="56" font-weight="700" letter-spacing="-0.03em">
-      KuroBar
+      kurobar
     </text>
 
     <!-- Subheader -->

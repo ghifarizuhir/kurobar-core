@@ -2,7 +2,7 @@
 name = "kurobar"
 version = "0.1.0"
 description = "Lightweight desktop overlay with 2.5D Voice AI Companion for Windows and Linux"
-authors = ["KuroBar"]
+authors = ["kurobar"]
 edition = "2021"
 
 [lib]
