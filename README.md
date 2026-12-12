@@ -18,6 +18,7 @@ Lightweight Dynamic Island-style desktop overlay for **Linux** and **Windows**, 
 ## Project Structure
 
 - `app/` — Tauri v2 + Svelte 5 application (`src/` frontend, `src-tauri/` Rust backend)
+- `landing/` — Static marketing landing page (Vite 6 + Svelte 5)
 - `notch-mvp/` — Design system (`DESIGN.md`), architecture (`ARCHITECTURE.md`), and FigCraft source (`notch-mvp.figcraft`)
 
 ## Prerequisites
@@ -46,6 +47,16 @@ npm install
 npm run tauri dev
 ```
 
+### Landing page
+
+```bash
+cd landing
+npm install
+npm run dev
+```
+
+Build the static bundle with `npm run build`; the output is `landing/dist/`.
+
 ### Checks & Tests
 
 ```bash
@@ -55,3 +66,7 @@ npm --prefix app run check && npm --prefix app run build
 # Rust backend unit tests
 cargo test --manifest-path app/src-tauri/Cargo.toml --offline
 ```
+
+## License
+
+MIT. See [LICENSE](LICENSE).

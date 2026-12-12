@@ -5,6 +5,8 @@ reference/
 app/node_modules/
 app/dist/
 app/.svelte-kit/
+landing/node_modules/
+landing/dist/
 
 # Rust / Tauri build outputs
 app/src-tauri/target/
