@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="assets/kurobar-banner.svg" alt="KuroBar Banner" width="100%" />
+</p>
+
 # KuroBar
 
 Lightweight Dynamic Island-style desktop overlay for **Linux** and **Windows**, built with **Tauri v2 (Rust)** and **Svelte 5 (TypeScript)**.
