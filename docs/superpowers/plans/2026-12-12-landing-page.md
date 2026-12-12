@@ -281,7 +281,7 @@ Expected: 14 files; hero under ~400KB, card exports under ~250KB each, SVG icons
 ```bash
 cp landing/src/assets/figcraft/logo-mark.svg landing/public/favicon.svg
 ffmpeg -y -i landing/src/assets/figcraft/hero-desktop@2x.webp \
-  -vf "scale=1120:-1,pad=1200:630:(ow-iw)/2:(oh-ih)/2:color=0x080B0F" \
+  -vf "scale=1200:630:force_original_aspect_ratio=decrease,pad=1200:630:(ow-iw)/2:(oh-ih)/2:color=0x080B0F" \
   landing/public/og-image.png
 ffprobe -v error -select_streams v:0 -show_entries stream=width,height -of csv=p=0 landing/public/og-image.png
 ```
@@ -348,7 +348,7 @@ export function isScrolled(scrollY: number, threshold?: number): boolean;
 - `hero.primaryCta.label === 'Star on GitHub'` and `hero.primaryCta.href === site.repo`
 - `hero.secondaryCta.disabled === true` and `hero.secondaryCta.label === 'Coming soon'`
 - `states.length === 3`, `bento.length === 4`, `workflow.length === 3`, `architecture.rows.length === 4`
-- `hero.width === 1120 && hero.height === 340`, `states[0].width === 538 && states[0].height === 287`, `bento[3].height === 271`, `workflow[0].width === 339 && workflow[0].height === 120`
+- `hero.width === 1120 && hero.height === 640`, `states[0].width === 339 && states[0].height === 126`, `bento[3].height === 271`, `workflow[0].width === 339 && workflow[0].height === 120`
 - `footer.primaryCta.label === 'Star on GitHub'`, `footer.secondaryCta.disabled === true`.
 
 `scroll.test.ts` asserts `isScrolled(0) === false`, `isScrolled(8) === false`, `isScrolled(9) === true`, and a custom threshold `isScrolled(10, 20) === false`.
@@ -370,7 +370,7 @@ designSystem: 'https://github.com/ghifarizuhir/kurobar/blob/main/notch-mvp/DESIG
 architecture: 'https://github.com/ghifarizuhir/kurobar/blob/main/notch-mvp/ARCHITECTURE.md',
 releases: 'https://github.com/ghifarizuhir/kurobar/releases'
 ```
-Use the hero/states/bento/workflow/architecture/footer copy and alt text from spec sections 7.1–7.7. Include the layout dimensions: hero 1120×340; state slots 538×287; bento slots 538×287 except B4 538×271; workflow slots 339×120. `footer.links` is `GitHub`, `Design System`, `Architecture`, `Releases` with the URLs above.
+Use the hero/states/bento/workflow/architecture/footer copy and alt text from spec sections 7.1–7.7. Include the layout dimensions: hero 1120×640; state slots 339×126; bento slots 538×287 except B4 538×271; workflow slots 339×120. `footer.links` is `GitHub`, `Design System`, `Architecture`, `Releases` with the URLs above.
 
 - [ ] **Step 3: Write the failing primitive tests**
 
@@ -439,7 +439,7 @@ Sticky styles: `position: sticky; top: 0; z-index: 50;` transparent at top; `.na
 
 - [ ] **Step 3: Implement Hero**
 
-`<section class="hero" id="hero">` with `.container.hero__inner` centered. Render the eyebrow pill, `<h1>`, `<p class="hero__sub">`, `.hero__ctas` with the two `Button`s (primary dark, secondary outline disabled), `.hero__note`, and `.hero__art` with the exported hero image. Use `width="1120" height="340"`, `loading="eager"`, `fetchpriority="high"`, and the exact alt text. Add one entrance animation: `.hero__inner > * { animation: rise-in .6s cubic-bezier(.22,1,.36,1) both; }` with 80ms nth-child delays and `@keyframes rise-in { from { opacity: 0; transform: translateY(12px); } to { opacity: 1; transform: none; } }`. The global reduced-motion rule disables it.
+`<section class="hero" id="hero">` with `.container.hero__inner` centered. Render the eyebrow pill, `<h1>`, `<p class="hero__sub">`, `.hero__ctas` with the two `Button`s (primary dark, secondary outline disabled), `.hero__note`, and `.hero__art` with the exported hero image. Use `width="1120" height="640"`, `loading="eager"`, `fetchpriority="high"`, and the exact alt text. Add one entrance animation: `.hero__inner > * { animation: rise-in .6s cubic-bezier(.22,1,.36,1) both; }` with 80ms nth-child delays and `@keyframes rise-in { from { opacity: 0; transform: translateY(12px); } to { opacity: 1; transform: none; } }`. The global reduced-motion rule disables it.
 
 - [ ] **Step 4: Run tests, check, and build**
 
@@ -474,7 +474,7 @@ Assert: exactly 3 `state-card` elements, the section id `features`, the eyebrow 
 
 - [ ] **Step 3: Implement the section**
 
-Use `SectionHeader` and a `.states__grid` with three `<article class="state-card hover-lift">` items: image (`width={card.width} height={card.height}`), `<h3>`, `<p>`. Use the exact copy and alt text. CSS: 3-column grid, gap 24, cards white with 1px border, radius 16, padding 24; image `width: 100%; height: auto; aspect-ratio: 538 / 287; object-fit: contain;`.
+Use `SectionHeader` and a `.states__grid` with three `<article class="state-card hover-lift">` items: image (`width={card.width} height={card.height}`), `<h3>`, `<p>`. Use the exact copy and alt text. CSS: 3-column grid, gap 24, cards white with 1px border, radius 16, padding 24; image `width: 100%; height: auto; aspect-ratio: 339 / 126; object-fit: contain;`.
 
 - [ ] **Step 4: Run tests and check — expect PASS.**
 

@@ -161,7 +161,7 @@ All copy must match the FigCraft text. FigCraft IDs are included so the visual s
 - Sub: `A weightless 560×284px desktop overlay for Linux & Windows. Voice notes, reminders, media control, and live AI quota—always one glance away.` 18px Regular `#64748B`, max-width ~760px.
 - CTAs: `Star on GitHub` dark pill (primary) and `Coming soon` white outline pill (secondary, `aria-disabled="true"`, muted text/border). Both 14px SemiBold, height ~46, radius 23.
 - Under the CTAs, one line of 13px `#64748B` microcopy (new, not in FigCraft): `First build is on the way — star the repo to follow along.`
-- Hero art: export `FD Hero Desktop Stage (1120×340)` `4280` as a 2x WebP; max-width 1120, centered, margin-top ~40. Keep the radial blue mist visible (it is part of the export). Add a subtle entrance animation, not a hover gimmick.
+- Hero art: export `FD Hero Desktop Stage (1120×640)` `4280` as a 2x WebP with `includeBoundingBox: true`; max-width 1120, centered, margin-top ~40. Add a soft CSS shadow if needed. Keep the radial blue mist visible (it is part of the export). Add a subtle entrance animation, not a hover gimmick.
 - Links: GitHub → `https://github.com/ghifarizuhir/kurobar`. No Download link until a release exists.
 
 ### 7.3 Interactive States — FigCraft `4285`
