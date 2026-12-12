@@ -1,0 +1,147 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-12-11T18:45:00+07:00",
+  "title": "Design System: Notch MVP",
+  "extensions": {
+    "colorMeta": {
+      "notch-fill": {
+        "role": "neutral",
+        "displayName": "Notch Obsidian",
+        "canonical": "#000000",
+        "tonalRamp": ["#000000", "#0b0b0c", "#141416", "#1e1e20", "#2c2c2e", "#48484a", "#8e8e93", "#ffffff"]
+      },
+      "accent": {
+        "role": "primary",
+        "displayName": "Electric Blue",
+        "canonical": "#0a84ff",
+        "tonalRamp": ["#041d3d", "#07346c", "#084fa3", "#0a84ff", "#409cff", "#70b5ff", "#a8d2ff", "#e5f1ff"]
+      },
+      "status-green": {
+        "role": "secondary",
+        "displayName": "Signal Green",
+        "canonical": "#30d158",
+        "tonalRamp": ["#0a2d13", "#114d20", "#1c7a33", "#30d158", "#5de07c", "#8beaa1", "#baf4c7", "#e9fcef"]
+      },
+      "status-amber": {
+        "role": "secondary",
+        "displayName": "Timer Amber",
+        "canonical": "#ff9f0a",
+        "tonalRamp": ["#3d2400", "#663e00", "#a66500", "#ff9f0a", "#ffb340", "#ffc973", "#ffe0ad", "#fff4e0"]
+      },
+      "status-red": {
+        "role": "secondary",
+        "displayName": "Alert Red",
+        "canonical": "#ff453a",
+        "tonalRamp": ["#3d0d0a", "#6b1712", "#a8241c", "#ff453a", "#ff6961", "#ff958f", "#ffc4c0", "#ffeceb"]
+      }
+    },
+    "typographyMeta": {
+      "display": { "displayName": "Display Clock", "purpose": "Expanded idle clock (tabular figures)." },
+      "title": { "displayName": "Media Title", "purpose": "Song or video title inside expanded media card." },
+      "body": { "displayName": "Body Default", "purpose": "Notes editor, reminder input, and artist line." },
+      "body-strong": { "displayName": "Body Strong", "purpose": "Peek labels, task titles, and Caps Lock indicator." },
+      "pill": { "displayName": "Pill Action", "purpose": "Transient action buttons and volume percentage." },
+      "caption": { "displayName": "Caption / Status", "purpose": "Closed clock, battery chips, timestamps, section titles." },
+      "mono": { "displayName": "Mono Readout", "purpose": "Timers and AI usage quota percentages." }
+    },
+    "shadows": [
+      {
+        "name": "bezel-none",
+        "value": "none",
+        "purpose": "Closed and expanded notch hardware rests flat without drop shadow."
+      },
+      {
+        "name": "window-ambient",
+        "value": "0 18px 48px rgba(0, 0, 0, 0.55)",
+        "purpose": "Optional ambient depth for floating companion settings window."
+      }
+    ],
+    "motion": [
+      { "name": "spring-bouncy", "value": "cubic-bezier(0.22, 1.18, 0.36, 1)", "purpose": "Notch expansion and row unfold (~7% overshoot, 480ms)." },
+      { "name": "spring-snappy", "value": "cubic-bezier(0.2, 1.25, 0.36, 1)", "purpose": "Micro-interactions, peeks, and button pulse (~11% overshoot)." },
+      { "name": "spring-smooth", "value": "cubic-bezier(0.22, 1, 0.36, 1)", "purpose": "Notch collapse onto monitor bezel (zero overshoot)." }
+    ],
+    "breakpoints": [
+      { "name": "notch-idle", "value": "150px" },
+      { "name": "notch-expanded", "value": "520px" },
+      { "name": "settings-min", "value": "720px" }
+    ]
+  },
+  "components": [
+    {
+      "name": "Notch Icon Button",
+      "kind": "button",
+      "refersTo": "button-icon",
+      "description": "Borderless tactile icon button with press recoil and no keyboard focus.",
+      "html": "<button class=\"ds-notch-btn\" type=\"button\" aria-label=\"Play\"><svg width=\"16\" height=\"16\" viewBox=\"0 0 24 24\" fill=\"currentColor\"><path d=\"M7 5v14l11-7z\"/></svg></button>",
+      "css": ".ds-notch-btn { width: 32px; height: 32px; border-radius: 22px; border: none; background: transparent; color: #ffffff; display: inline-flex; align-items: center; justify-content: center; cursor: pointer; transition: background 120ms ease, transform 100ms ease; } .ds-notch-btn:hover { background: rgba(255,255,255,0.12); } .ds-notch-btn:active { background: rgba(255,255,255,0.20); transform: scale(0.86); }"
+    },
+    {
+      "name": "Action Pill (Primary)",
+      "kind": "button",
+      "refersTo": "button-pill-primary",
+      "description": "High-emphasis pill action inside due reminder task banners.",
+      "html": "<button class=\"ds-notch-pill-primary\" type=\"button\">OK</button>",
+      "css": ".ds-notch-pill-primary { height: 26px; min-width: 54px; padding: 0 12px; border-radius: 13px; border: none; background: #0a84ff; color: #ffffff; font: 600 12px/1.2 Inter, sans-serif; cursor: pointer; transition: opacity 120ms ease, transform 100ms ease; } .ds-notch-pill-primary:hover { opacity: 0.82; } .ds-notch-pill-primary:active { transform: scale(0.94); }"
+    },
+    {
+      "name": "Action Pill (Secondary)",
+      "kind": "button",
+      "refersTo": "button-pill",
+      "description": "Translucent secondary pill for snooze (+10 min) or dismiss actions.",
+      "html": "<button class=\"ds-notch-pill\" type=\"button\">+10 min</button>",
+      "css": ".ds-notch-pill { height: 26px; min-width: 54px; padding: 0 12px; border-radius: 13px; border: none; background: rgba(255,255,255,0.18); color: #ffffff; font: 600 12px/1.2 Inter, sans-serif; cursor: pointer; transition: opacity 120ms ease, transform 100ms ease; } .ds-notch-pill:hover { opacity: 0.82; } .ds-notch-pill:active { transform: scale(0.94); }"
+    },
+    {
+      "name": "Notch Input Field",
+      "kind": "input",
+      "refersTo": "input-notch",
+      "description": "Rounded translucent text box for Notes and Reminders.",
+      "html": "<input class=\"ds-notch-input\" type=\"text\" placeholder=\"20 min laundry · 14:30 dentist\" />",
+      "css": ".ds-notch-input { width: 100%; background: rgba(255,255,255,0.08); color: #ffffff; border: 1px solid rgba(255,255,255,0.20); border-radius: 12px; padding: 7px 10px; font: 400 13px/1.4 Inter, sans-serif; outline: none; transition: border-color 140ms ease; } .ds-notch-input::placeholder { color: rgba(255,255,255,0.40); } .ds-notch-input:focus { border-color: #0a84ff; }"
+    },
+    {
+      "name": "MiniSlider",
+      "kind": "custom",
+      "refersTo": "notch-shell-expanded",
+      "description": "4px capsule track that thickens to 7px on hover/drag for seek and volume.",
+      "html": "<div class=\"ds-mini-slider\"><div class=\"ds-mini-track\"><div class=\"ds-mini-fill\" style=\"width: 64%\"></div></div></div>",
+      "css": ".ds-mini-slider { height: 16px; width: 140px; display: flex; align-items: center; cursor: pointer; } .ds-mini-track { width: 100%; height: 4px; border-radius: 999px; background: rgba(255,255,255,0.22); overflow: hidden; transition: height 120ms ease; } .ds-mini-slider:hover .ds-mini-track { height: 7px; } .ds-mini-fill { height: 100%; border-radius: 999px; background: #ffffff; }"
+    },
+    {
+      "name": "Status Chip (Battery)",
+      "kind": "chip",
+      "refersTo": "chip-status",
+      "description": "Compact battery status glyph paired with tabular percentage.",
+      "html": "<div class=\"ds-status-chip\"><span class=\"ds-bat\"><span class=\"ds-bat-fill\"></span></span><span>84%</span></div>",
+      "css": ".ds-status-chip { display: inline-flex; align-items: center; gap: 6px; color: rgba(255,255,255,0.65); font: 600 11px/1.3 Inter, sans-serif; font-variant-numeric: tabular-nums; } .ds-bat { width: 21px; height: 11px; border: 1px solid rgba(255,255,255,0.45); border-radius: 3.2px; padding: 1.5px; box-sizing: border-box; position: relative; } .ds-bat::after { content: ''; position: absolute; right: -3px; top: 3px; width: 1.8px; height: 4px; border-radius: 1px; background: rgba(255,255,255,0.45); } .ds-bat-fill { display: block; height: 100%; width: 84%; border-radius: 1.5px; background: #ffffff; }"
+    }
+  ],
+  "narrative": {
+    "northStar": "The Weightless Instrument",
+    "overview": "Notch MVP is a calm, tactile desktop overlay anchored to the top center of the monitor for Windows and Linux. It behaves like physical hardware recessed into the screen bezel: virtually invisible while idle, springing open only when needed for Media Play, Notes, Reminders, AI Usage, and instant previews of Battery, Bluetooth, Volume, and Caps Lock.",
+    "keyCharacteristics": [
+      "Anchored top-center silhouette with concave outer shoulders (10px ear radius) that blend into the screen bezel.",
+      "High-contrast white-on-black ink hierarchy softened with alpha layers rather than heavy borders.",
+      "Physics-driven transitions (140ms hover intent, 300ms exit grace, damped spring curves) that give weight without lag.",
+      "Strict focus discipline: the overlay never steals keyboard focus except when actively typing inside Notes or Reminders."
+    ],
+    "rules": [
+      { "name": "The One-Accent Rule", "body": "Keep the primary Electric Blue (#0a84ff) reserved for the single most important confirmation pill or focused input outline; neutral alpha surfaces handle everyday chrome.", "section": "colors" },
+      { "name": "The Adaptive Wash Rule", "body": "When media plays, sample album art into a soft backdrop layer behind a 50% black scrim so foreground white ink always remains readable.", "section": "colors" },
+      { "name": "The Zero-Jitter Numerals Rule", "body": "Any text displaying live time, volume %, battery %, or AI usage must use tabular figures so layouts never shift horizontally on update.", "section": "typography" }
+    ],
+    "dos": [
+      "Do keep the OS overlay window at a fixed bounding frame (BaseWidth = 560px) and animate only the inner notch clip/container so desktop compositors never flicker.",
+      "Do disable focus on the notch window and buttons (Focusable = false) by default, acquiring keyboard focus strictly when the user clicks into Notes or Reminders inputs.",
+      "Do bind every color, radius, and dimension to design tokens so themes (Classic, Instrument, Light) can swap cleanly in FigCraft and CSS variables.",
+      "Do test click-through hit regions on both Windows (Win32 region) and Linux (X11/XWayland shape mask / Tauri pointer tracking)."
+    ],
+    "donts": [
+      "Don't add permanent drop shadows or opaque grey borders around collapsed notch capsules—pure #000000 hardware contrast is the signature look.",
+      "Don't expand the MVP scope with social feeds, file-transfer lobbies, or unrelated widgets before the core 8 features feel effortless.",
+      "Don't use subpixel font rendering on transparent overlay surfaces; always use greyscale antialiasing to prevent color fringing on dark translucent layers.",
+      "Don't hardcode Segoe system icon fonts—bundle SVG vectors or open-licensed font assets so Windows and Linux render pixel-identical icons."
+    ]
+  }
+}

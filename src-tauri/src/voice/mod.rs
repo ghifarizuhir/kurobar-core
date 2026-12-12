@@ -1,0 +1,1013 @@
+use crate::ai_usage;
+use crate::platform::PlatformState;
+use crate::storage::{self, StorageState};
+use base64::{engine::general_purpose::STANDARD as BASE64, Engine as _};
+use serde::{Deserialize, Serialize};
+use std::path::{Path, PathBuf};
+use std::process::{Child, Command, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
+use tauri::{AppHandle, Emitter, Manager};
+
+pub const OPENROUTER_API_URL: &str = "https://openrouter.ai/api/v1/chat/completions";
+pub const DEFAULT_MODEL: &str = "openai/gpt-4o-mini";
+pub const DEFAULT_AUDIO_MODEL: &str = "google/gemini-2.5-flash-lite";
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum VoiceState {
+    Idle,
+    Listening,
+    Thinking,
+    Speaking,
+    Proactive,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct VoiceReply {
+    pub state: VoiceState,
+    pub transcript: String,
+    pub reply: String,
+    pub action_taken: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub enum VoiceIntent {
+    AddReminder(String),
+    SaveNote(String),
+    Chat(String),
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct AgentJsonResponse {
+    pub transcript: String,
+    pub intent: String,
+    pub argument: Option<String>,
+    pub reply: String,
+}
+
+pub struct VoiceRuntime {
+    pub cancelled: Arc<AtomicBool>,
+    pub config_dir: PathBuf,
+    pub rec_process: Arc<Mutex<Option<Child>>>,
+    pub rec_path: Arc<Mutex<Option<PathBuf>>>,
+    pub tts_process: Arc<Mutex<Option<Child>>>,
+}
+
+impl VoiceRuntime {
+    pub fn new(config_dir: PathBuf) -> Self {
+        Self {
+            cancelled: Arc::new(AtomicBool::new(false)),
+            config_dir,
+            rec_process: Arc::new(Mutex::new(None)),
+            rec_path: Arc::new(Mutex::new(None)),
+            tts_process: Arc::new(Mutex::new(None)),
+        }
+    }
+}
+
+pub fn parse_voice_intent(transcript: &str) -> VoiceIntent {
+    let trimmed = transcript.trim();
+    let lower = trimmed.to_lowercase();
+
+    for prefix in ["remind me to ", "remind me ", "ingatkan saya ", "ingatkan "] {
+        if lower.starts_with(prefix) {
+            let rest = trimmed[prefix.len()..].trim();
+            if !rest.is_empty() {
+                return VoiceIntent::AddReminder(rest.to_string());
+            }
+        }
+    }
+
+    for prefix in ["note ", "save note ", "catat "] {
+        if lower.starts_with(prefix) {
+            let rest = trimmed[prefix.len()..].trim();
+            if !rest.is_empty() {
+                return VoiceIntent::SaveNote(rest.to_string());
+            }
+        }
+    }
+
+    VoiceIntent::Chat(trimmed.to_string())
+}
+
+pub fn build_openrouter_payload(model: &str, user_prompt: &str) -> serde_json::Value {
+    serde_json::json!({
+        "model": model,
+        "messages": [
+            {
+                "role": "system",
+                "content": "You are VectorBot, a concise, helpful desktop companion living in a Dynamic Island notch on Linux/Windows. Keep replies under 2 short sentences suitable for text-to-speech."
+            },
+            {
+                "role": "user",
+                "content": user_prompt
+            }
+        ],
+        "max_tokens": 120
+    })
+}
+
+pub fn build_openrouter_audio_payload(model: &str, wav_base64: &str) -> serde_json::Value {
+    serde_json::json!({
+        "model": model,
+        "messages": [
+            {
+                "role": "system",
+                "content": "You are VectorBot, a voice-first desktop assistant. Transcribe the user's audio and return ONLY valid JSON with keys: transcript (string), intent (\"reminder\" | \"note\" | \"media_control\" | \"volume_control\" | \"query_context\" | \"chat\"), argument (string or null), reply (1-2 short spoken sentences in the same language as the user). Rules for argument: reminder -> \"20 min stretch\" or \"14:30 dentist\"; note -> text to save; media_control -> \"play_pause\" | \"next\" | \"prev\" | \"shuffle\" | \"repeat\"; volume_control -> \"mute\" | \"unmute\" | \"up\" | \"down\" | \"0\"..\"100\"; query_context -> \"reminders\" | \"notes\" | \"battery\" | \"ai_usage\" | \"media\" | \"all\"."
+            },
+            {
+                "role": "user",
+                "content": [
+                    { "type": "text", "text": "Listen to this voice command and respond in JSON." },
+                    { "type": "input_audio", "input_audio": { "data": wav_base64, "format": "wav" } }
+                ]
+            }
+        ],
+        "max_tokens": 240
+    })
+}
+
+pub fn parse_agent_json(raw: &str) -> Option<AgentJsonResponse> {
+    let trimmed = raw.trim();
+    let stripped = trimmed
+        .strip_prefix("```json")
+        .or_else(|| trimmed.strip_prefix("```"))
+        .map(|s| s.trim().trim_end_matches("```").trim())
+        .unwrap_or(trimmed);
+    serde_json::from_str::<AgentJsonResponse>(stripped).ok()
+}
+
+pub fn load_openrouter_key(config_dir: &Path) -> Option<String> {
+    if let Ok(env_key) = std::env::var("OPENROUTER_API_KEY") {
+        let trimmed = env_key.trim().to_string();
+        if !trimmed.is_empty() {
+            return Some(trimmed);
+        }
+    }
+    let cfg_path = config_dir.join("config.json");
+    if let Ok(raw) = std::fs::read_to_string(cfg_path) {
+        if let Ok(val) = serde_json::from_str::<serde_json::Value>(&raw) {
+            if let Some(key) = val.get("openrouter_api_key").and_then(|v| v.as_str()) {
+                let trimmed = key.trim().to_string();
+                if !trimmed.is_empty() {
+                    return Some(trimmed);
+                }
+            }
+        }
+    }
+    None
+}
+
+async fn post_openrouter(api_key: &str, body: serde_json::Value) -> Result<String, String> {
+    let client = reqwest::Client::builder()
+        .timeout(std::time::Duration::from_secs(25))
+        .build()
+        .map_err(|e| e.to_string())?;
+
+    let resp = client
+        .post(OPENROUTER_API_URL)
+        .header("Authorization", format!("Bearer {api_key}"))
+        .header("HTTP-Referer", "https://github.com/angernotch/notch-mvp")
+        .header("X-Title", "Notch MVP")
+        .json(&body)
+        .send()
+        .await
+        .map_err(|e| e.to_string())?;
+
+    if !resp.status().is_success() {
+        let status = resp.status();
+        let text = resp.text().await.unwrap_or_default();
+        return Err(format!("OpenRouter error {status}: {text}"));
+    }
+
+    let json: serde_json::Value = resp.json().await.map_err(|e| e.to_string())?;
+    json.pointer("/choices/0/message/content")
+        .and_then(|v| v.as_str())
+        .map(|s| s.trim().to_string())
+        .ok_or_else(|| "Empty response from OpenRouter".to_string())
+}
+
+fn kill_child_slot(slot: &Arc<Mutex<Option<Child>>>) {
+    if let Ok(mut guard) = slot.lock() {
+        if let Some(mut child) = guard.take() {
+            let _ = child.kill();
+            let _ = child.wait();
+        }
+    }
+}
+
+fn stop_recording_gracefully(slot: &Arc<Mutex<Option<Child>>>) {
+    if let Ok(mut guard) = slot.lock() {
+        if let Some(mut child) = guard.take() {
+            #[cfg(unix)]
+            {
+                let pid = child.id().to_string();
+                let _ = Command::new("kill").args(["-INT", &pid]).status();
+                std::thread::sleep(std::time::Duration::from_millis(80));
+            }
+            #[cfg(not(unix))]
+            {
+                let _ = child.kill();
+            }
+            let _ = child.wait();
+        }
+    }
+}
+
+pub fn pick_neural_voice(text: &str) -> &'static str {
+    let lower = format!(" {} ", text.to_lowercase());
+    let id_markers = [
+        " yang ", " untuk ", " saya ", " anda ", " jam ", " menit ", " sudah ",
+        " pengingat ", " catatan ", " halo ", " baik ", " bisa ", " dengan ", " tidak ",
+    ];
+    if id_markers.iter().any(|w| lower.contains(w)) {
+        "id-ID-GadisNeural"
+    } else {
+        "en-US-AriaNeural"
+    }
+}
+
+#[cfg(target_os = "windows")]
+mod win_mci {
+    #[link(name = "winmm")]
+    extern "system" {
+        fn mciSendStringW(
+            lpszCommand: *const u16,
+            lpszReturnString: *mut u16,
+            cchReturn: u32,
+            hwndCallback: usize,
+        ) -> u32;
+    }
+
+    pub fn cmd(command: &str) -> Result<(), String> {
+        let wide: Vec<u16> = command.encode_utf16().chain(std::iter::once(0)).collect();
+        let rc = unsafe { mciSendStringW(wide.as_ptr(), std::ptr::null_mut(), 0, 0) };
+        if rc == 0 {
+            Ok(())
+        } else {
+            Err(format!("mciSendStringW({command}) failed with code {rc}"))
+        }
+    }
+
+    pub fn save_and_close(wav_path: &std::path::Path) {
+        let _ = cmd("stop notchmic");
+        let escaped = wav_path.to_string_lossy().replace('"', "");
+        let _ = cmd(&format!("save notchmic \"{escaped}\""));
+        let _ = cmd("close notchmic");
+    }
+}
+
+fn wait_child_or_cancel(
+    app: &AppHandle,
+    tts_slot: &Arc<Mutex<Option<Child>>>,
+    cancelled: &Arc<AtomicBool>,
+    child: Child,
+) {
+    if let Ok(mut guard) = tts_slot.lock() {
+        *guard = Some(child);
+    }
+    loop {
+        std::thread::sleep(std::time::Duration::from_millis(80));
+        if cancelled.load(Ordering::SeqCst) {
+            break;
+        }
+        let done = {
+            let mut guard = match tts_slot.lock() {
+                Ok(g) => g,
+                Err(_) => break,
+            };
+            match guard.as_mut() {
+                Some(ch) => match ch.try_wait() {
+                    Ok(Some(_)) | Err(_) => {
+                        *guard = None;
+                        true
+                    }
+                    Ok(None) => false,
+                },
+                None => true,
+            }
+        };
+        if done {
+            if !cancelled.load(Ordering::SeqCst) {
+                let _ = app.emit("voice-state", VoiceState::Idle);
+            }
+            break;
+        }
+    }
+}
+
+fn spawn_tts_playback(
+    app: AppHandle,
+    tts_slot: Arc<Mutex<Option<Child>>>,
+    cancelled: Arc<AtomicBool>,
+    text: String,
+) {
+    kill_child_slot(&tts_slot);
+    if text.trim().is_empty() {
+        let _ = app.emit("voice-state", VoiceState::Idle);
+        return;
+    }
+
+    std::thread::spawn(move || {
+        let mp3_path = std::env::temp_dir().join("notch-tts-reply.mp3");
+        let _ = std::fs::remove_file(&mp3_path);
+        let voice = pick_neural_voice(&text);
+
+        #[cfg(not(target_os = "windows"))]
+        let edge_ok = Command::new("python3")
+            .args([
+                "-m",
+                "edge_tts",
+                "--voice",
+                voice,
+                "--text",
+                &text,
+                "--write-media",
+                &mp3_path.to_string_lossy(),
+            ])
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status()
+            .map(|s| s.success() && mp3_path.exists())
+            .unwrap_or(false);
+
+        #[cfg(target_os = "windows")]
+        let edge_ok = ["python", "python3", "py"].iter().any(|py| {
+            Command::new(py)
+                .args([
+                    "-m",
+                    "edge_tts",
+                    "--voice",
+                    voice,
+                    "--text",
+                    &text,
+                    "--write-media",
+                    &mp3_path.to_string_lossy(),
+                ])
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .status()
+                .map(|s| s.success() && mp3_path.exists())
+                .unwrap_or(false)
+        });
+
+        if cancelled.load(Ordering::SeqCst) {
+            let _ = std::fs::remove_file(&mp3_path);
+            return;
+        }
+
+        if edge_ok {
+            let player = Command::new("ffplay")
+                .args([
+                    "-nodisp",
+                    "-autoexit",
+                    "-loglevel",
+                    "quiet",
+                    &mp3_path.to_string_lossy(),
+                ])
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .spawn();
+
+            #[cfg(target_os = "windows")]
+            let player = player.or_else(|_| {
+                let escaped = mp3_path.to_string_lossy().replace('\'', "''");
+                let script = format!(
+                    "Add-Type -AssemblyName PresentationCore; \
+                     $p = New-Object System.Windows.Media.MediaPlayer; \
+                     $p.Open([Uri]::new('{escaped}')); \
+                     $p.Play(); \
+                     Start-Sleep -Milliseconds 250; \
+                     while ($p.Position -lt $p.NaturalDuration.TimeSpan -or -not $p.NaturalDuration.HasTimeSpan) {{ \
+                         Start-Sleep -Milliseconds 100; \
+                         if ($p.NaturalDuration.HasTimeSpan -and $p.Position -ge $p.NaturalDuration.TimeSpan) {{ break }} \
+                     }}; \
+                     $p.Close()"
+                );
+                Command::new("powershell")
+                    .args(["-NoProfile", "-Command", &script])
+                    .stdout(Stdio::null())
+                    .stderr(Stdio::null())
+                    .spawn()
+            });
+
+            if let Ok(child) = player {
+                wait_child_or_cancel(&app, &tts_slot, &cancelled, child);
+                let _ = std::fs::remove_file(&mp3_path);
+                return;
+            }
+        }
+        let _ = std::fs::remove_file(&mp3_path);
+
+        // Fallback to OS built-in TTS if offline or ffplay unavailable
+        #[cfg(target_os = "linux")]
+        let fallback_res = Command::new("spd-say")
+            .args(["--wait", &text])
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn();
+
+        #[cfg(target_os = "windows")]
+        let fallback_res = {
+            let escaped = text.replace('\'', "''");
+            let script = format!(
+                "Add-Type -AssemblyName System.Speech; (New-Object System.Speech.Synthesis.SpeechSynthesizer).Speak('{escaped}')"
+            );
+            Command::new("powershell")
+                .args(["-NoProfile", "-Command", &script])
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .spawn()
+        };
+
+        #[cfg(not(any(target_os = "linux", target_os = "windows")))]
+        let fallback_res: std::io::Result<Child> = Err(std::io::Error::new(
+            std::io::ErrorKind::Unsupported,
+            "TTS unsupported",
+        ));
+
+        if let Ok(child) = fallback_res {
+            wait_child_or_cancel(&app, &tts_slot, &cancelled, child);
+        } else if !cancelled.load(Ordering::SeqCst) {
+            let _ = app.emit("voice-state", VoiceState::Idle);
+        }
+    });
+}
+
+#[tauri::command]
+pub fn voice_start_listening(
+    app: AppHandle,
+    runtime: tauri::State<VoiceRuntime>,
+) -> Result<(), String> {
+    runtime.cancelled.store(false, Ordering::SeqCst);
+    kill_child_slot(&runtime.tts_process);
+    stop_recording_gracefully(&runtime.rec_process);
+
+    let wav_path = std::env::temp_dir().join("notch-voice-input.wav");
+    let _ = std::fs::remove_file(&wav_path);
+
+    #[cfg(target_os = "linux")]
+    {
+        let child = Command::new("pw-record")
+            .args([
+                "--rate",
+                "16000",
+                "--channels",
+                "1",
+                "--format",
+                "s16",
+                &wav_path.to_string_lossy(),
+            ])
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .or_else(|_| {
+                Command::new("arecord")
+                    .args([
+                        "-f",
+                        "S16_LE",
+                        "-r",
+                        "16000",
+                        "-c",
+                        "1",
+                        "-t",
+                        "wav",
+                        &wav_path.to_string_lossy(),
+                    ])
+                    .stdout(Stdio::null())
+                    .stderr(Stdio::null())
+                    .spawn()
+            })
+            .map_err(|e| {
+                eprintln!("[PERF][VOICE] start_listening failed: {e}");
+                format!("Failed to start mic recording: {e}")
+            })?;
+
+        eprintln!(
+            "[PERF][VOICE] recording_started pid={} path={}",
+            child.id(),
+            wav_path.display()
+        );
+        if let Ok(mut guard) = runtime.rec_process.lock() {
+            *guard = Some(child);
+        }
+        if let Ok(mut pguard) = runtime.rec_path.lock() {
+            *pguard = Some(wav_path);
+        }
+    }
+
+    #[cfg(target_os = "windows")]
+    {
+        let _ = win_mci::cmd("close notchmic");
+        win_mci::cmd("open new type waveaudio alias notchmic")?;
+        win_mci::cmd("set notchmic time format ms bitspersample 16 channels 1 samplespersec 16000")?;
+        win_mci::cmd("record notchmic")?;
+        eprintln!(
+            "[PERF][VOICE] recording_started mci=notchmic path={}",
+            wav_path.display()
+        );
+        if let Ok(mut pguard) = runtime.rec_path.lock() {
+            *pguard = Some(wav_path);
+        }
+    }
+
+    let _ = app.emit("voice-state", VoiceState::Listening);
+    Ok(())
+}
+
+#[tauri::command]
+pub fn voice_stop_barge_in(
+    app: AppHandle,
+    runtime: tauri::State<VoiceRuntime>,
+) -> Result<(), String> {
+    runtime.cancelled.store(true, Ordering::SeqCst);
+    kill_child_slot(&runtime.rec_process);
+    kill_child_slot(&runtime.tts_process);
+    #[cfg(target_os = "linux")]
+    {
+        let _ = Command::new("spd-say").arg("-C").status();
+    }
+    #[cfg(target_os = "windows")]
+    {
+        let _ = win_mci::cmd("close notchmic");
+    }
+    let _ = app.emit("voice-state", VoiceState::Idle);
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn voice_stop_and_send(app: AppHandle) -> Result<VoiceReply, String> {
+    let runtime = app.state::<VoiceRuntime>();
+    runtime.cancelled.store(false, Ordering::SeqCst);
+    let cancel_flag = Arc::clone(&runtime.cancelled);
+    let config_dir = runtime.config_dir.clone();
+    let tts_slot = Arc::clone(&runtime.tts_process);
+
+    stop_recording_gracefully(&runtime.rec_process);
+    let wav_path = runtime
+        .rec_path
+        .lock()
+        .ok()
+        .and_then(|mut g| g.take())
+        .unwrap_or_else(|| std::env::temp_dir().join("notch-voice-input.wav"));
+
+    #[cfg(target_os = "windows")]
+    {
+        win_mci::save_and_close(&wav_path);
+    }
+
+    let _ = app.emit("voice-state", VoiceState::Thinking);
+
+    let wav_bytes = std::fs::read(&wav_path).unwrap_or_default();
+    let _ = std::fs::remove_file(&wav_path);
+    eprintln!("[PERF][VOICE] captured_wav_bytes={}", wav_bytes.len());
+
+    if wav_bytes.len() <= 64 {
+        let msg = "No microphone audio captured.".to_string();
+        eprintln!("[PERF][VOICE] abort: {msg}");
+        let _ = app.emit("voice-state", VoiceState::Idle);
+        return Ok(VoiceReply {
+            state: VoiceState::Idle,
+            transcript: String::new(),
+            reply: msg,
+            action_taken: Some("empty_audio".to_string()),
+        });
+    }
+
+    let Some(api_key) = load_openrouter_key(&config_dir) else {
+        let msg = "Add your OpenRouter API key in Settings to use voice replies.".to_string();
+        let _ = app.emit("voice-state", VoiceState::Speaking);
+        spawn_tts_playback(app.clone(), tts_slot, cancel_flag, msg.clone());
+        return Ok(VoiceReply {
+            state: VoiceState::Speaking,
+            transcript: "(Voice recorded)".to_string(),
+            reply: msg,
+            action_taken: Some("missing_api_key".to_string()),
+        });
+    };
+
+    let b64 = BASE64.encode(&wav_bytes);
+    let body = build_openrouter_audio_payload(DEFAULT_AUDIO_MODEL, &b64);
+    let raw_resp = match post_openrouter(&api_key, body).await {
+        Ok(r) => {
+            eprintln!("[PERF][VOICE] openrouter_ok len={}", r.len());
+            r
+        }
+        Err(err) => {
+            let msg = format!("Voice request failed: {err}");
+            eprintln!("[PERF][VOICE] openrouter_err: {err}");
+            let _ = app.emit("voice-state", VoiceState::Idle);
+            return Ok(VoiceReply {
+                state: VoiceState::Idle,
+                transcript: String::new(),
+                reply: msg,
+                action_taken: Some("openrouter_error".to_string()),
+            });
+        }
+    };
+
+    if cancel_flag.load(Ordering::SeqCst) {
+        let _ = app.emit("voice-state", VoiceState::Idle);
+        return Ok(VoiceReply {
+            state: VoiceState::Idle,
+            transcript: String::new(),
+            reply: String::new(),
+            action_taken: Some("cancelled".to_string()),
+        });
+    }
+
+    let (transcript, reply_text, action_taken) = if let Some(parsed) = parse_agent_json(&raw_resp) {
+        let (final_reply, action) = execute_agent_intent(&app, &config_dir, &parsed).await;
+        (parsed.transcript, final_reply, Some(action))
+    } else {
+        ("(Voice)".to_string(), raw_resp, Some("openrouter_audio_reply".to_string()))
+    };
+
+    let _ = app.emit("voice-state", VoiceState::Speaking);
+    spawn_tts_playback(app, tts_slot, cancel_flag, reply_text.clone());
+
+    Ok(VoiceReply {
+        state: VoiceState::Speaking,
+        transcript,
+        reply: reply_text,
+        action_taken,
+    })
+}
+
+#[tauri::command]
+pub async fn voice_submit_prompt(
+    app: AppHandle,
+    transcript: String,
+) -> Result<VoiceReply, String> {
+    let runtime = app.state::<VoiceRuntime>();
+    runtime.cancelled.store(false, Ordering::SeqCst);
+    let cancel_flag = Arc::clone(&runtime.cancelled);
+    let config_dir = runtime.config_dir.clone();
+    let tts_slot = Arc::clone(&runtime.tts_process);
+
+    let _ = app.emit("voice-state", VoiceState::Thinking);
+
+    let intent = parse_voice_intent(&transcript);
+    let (reply_text, action_taken) = match intent {
+        VoiceIntent::AddReminder(expr) => {
+            let storage = app.state::<StorageState>();
+            let res = {
+                let conn = storage.conn.lock().map_err(|e| e.to_string())?;
+                storage::add_reminder_db(&conn, &expr, storage::now_unix())
+            };
+            match res {
+                Ok(item) => (
+                    format!("Reminder set for {}: {}.", item.formatted_due, item.title),
+                    Some("reminder_added".to_string()),
+                ),
+                Err(err) => (
+                    format!("I couldn't parse that reminder time. {err}"),
+                    None,
+                ),
+            }
+        }
+        VoiceIntent::SaveNote(text) => {
+            let storage = app.state::<StorageState>();
+            {
+                let conn = storage.conn.lock().map_err(|e| e.to_string())?;
+                storage::add_note_item_db(&conn, &text, storage::now_unix())?;
+            }
+            (
+                format!("Saved to your quick notes: {text}"),
+                Some("note_saved".to_string()),
+            )
+        }
+        VoiceIntent::Chat(prompt) => {
+            if let Some(api_key) = load_openrouter_key(&config_dir) {
+                let body = build_openrouter_payload(DEFAULT_MODEL, &prompt);
+                match post_openrouter(&api_key, body).await {
+                    Ok(answer) => (answer, Some("openrouter_reply".to_string())),
+                    Err(err) => (format!("OpenRouter unavailable: {err}"), None),
+                }
+            } else {
+                (
+                    "Add your OpenRouter API key in Settings to enable cloud AI replies.".to_string(),
+                    Some("missing_api_key".to_string()),
+                )
+            }
+        }
+    };
+
+    if cancel_flag.load(Ordering::SeqCst) {
+        let _ = app.emit("voice-state", VoiceState::Idle);
+        return Ok(VoiceReply {
+            state: VoiceState::Idle,
+            transcript,
+            reply: String::new(),
+            action_taken: Some("cancelled".to_string()),
+        });
+    }
+
+    let _ = app.emit("voice-state", VoiceState::Speaking);
+    spawn_tts_playback(app, tts_slot, cancel_flag, reply_text.clone());
+
+    Ok(VoiceReply {
+        state: VoiceState::Speaking,
+        transcript,
+        reply: reply_text,
+        action_taken,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn routes_voice_intents_accurately() {
+        assert_eq!(
+            parse_voice_intent("Remind me to 20 min stretch"),
+            VoiceIntent::AddReminder("20 min stretch".to_string())
+        );
+        assert_eq!(
+            parse_voice_intent("catat beli kopi"),
+            VoiceIntent::SaveNote("beli kopi".to_string())
+        );
+        assert_eq!(
+            parse_voice_intent("What is on my schedule today?"),
+            VoiceIntent::Chat("What is on my schedule today?".to_string())
+        );
+    }
+
+    #[test]
+    fn builds_openrouter_chat_and_audio_payloads() {
+        let payload = build_openrouter_payload(DEFAULT_MODEL, "Hello");
+        assert_eq!(payload["model"], DEFAULT_MODEL);
+        assert_eq!(payload["messages"][1]["content"], "Hello");
+
+        let audio = build_openrouter_audio_payload(DEFAULT_AUDIO_MODEL, "UklGRg==");
+        assert_eq!(audio["model"], DEFAULT_AUDIO_MODEL);
+        assert_eq!(audio["messages"][1]["content"][1]["type"], "input_audio");
+        assert_eq!(
+            audio["messages"][1]["content"][1]["input_audio"]["format"],
+            "wav"
+        );
+    }
+
+    #[test]
+    fn parses_fenced_and_raw_agent_json() {
+        let raw = "```json\n{\"transcript\":\"remind me 10m tea\",\"intent\":\"reminder\",\"argument\":\"10m tea\",\"reply\":\"Okay, reminder set.\"}\n```";
+        let parsed = parse_agent_json(raw).unwrap();
+        assert_eq!(parsed.intent, "reminder");
+        assert_eq!(parsed.argument.as_deref(), Some("10m tea"));
+    }
+
+    #[test]
+    fn picks_indonesian_or_english_neural_voice() {
+        assert_eq!(
+            pick_neural_voice("Baik, pengingat sudah saya simpan untuk jam 16:00."),
+            "id-ID-GadisNeural"
+        );
+        assert_eq!(
+            pick_neural_voice("Your reminder is set for 4:00 PM."),
+            "en-US-AriaNeural"
+        );
+    }
+
+    #[test]
+    fn computes_volume_targets_and_parses_new_intents() {
+        assert_eq!(compute_target_volume(50, "up"), Some(60));
+        assert_eq!(compute_target_volume(5, "down"), Some(0));
+        assert_eq!(compute_target_volume(50, "80%"), Some(80));
+        assert_eq!(compute_target_volume(50, "150"), Some(100));
+
+        let media = parse_agent_json(
+            r#"{"transcript":"next song","intent":"media_control","argument":"next","reply":"Skipping."}"#,
+        )
+        .unwrap();
+        assert_eq!(media.intent, "media_control");
+        assert_eq!(media.argument.as_deref(), Some("next"));
+
+        let ctx = parse_agent_json(
+            r#"{"transcript":"cek baterai","intent":"query_context","argument":"battery","reply":"Checking."}"#,
+        )
+        .unwrap();
+        assert_eq!(ctx.intent, "query_context");
+        assert_eq!(ctx.argument.as_deref(), Some("battery"));
+    }
+}
+
+pub fn compute_target_volume(current_pct: u8, arg: &str) -> Option<u8> {
+    let lower = arg.trim().to_lowercase();
+    if lower == "up" {
+        Some(current_pct.saturating_add(10).min(100))
+    } else if lower == "down" {
+        Some(current_pct.saturating_sub(10))
+    } else if let Ok(val) = lower.trim_end_matches('%').parse::<u8>() {
+        Some(val.min(100))
+    } else {
+        None
+    }
+}
+
+async fn execute_agent_intent(
+    app: &AppHandle,
+    config_dir: &Path,
+    parsed: &AgentJsonResponse,
+) -> (String, String) {
+    let arg_str = parsed.argument.as_deref().unwrap_or("").trim();
+    match parsed.intent.as_str() {
+        "reminder" => {
+            if arg_str.is_empty() {
+                eprintln!("[PERF][VOICE] reminder_missing_argument");
+                return (
+                    "Kapan pengingatnya harus berbunyi? Sebutkan waktunya ya.".to_string(),
+                    "openrouter_audio_reply".to_string(),
+                );
+            }
+            let storage = app.state::<StorageState>();
+            let lock_res = storage.conn.lock();
+            if let Ok(conn) = lock_res {
+                match storage::add_reminder_db(&conn, arg_str, storage::now_unix()) {
+                    Ok(item) => {
+                        eprintln!(
+                            "[PERF][VOICE] reminder_added id={} due={} title={}",
+                            item.id, item.formatted_due, item.title
+                        );
+                        return (parsed.reply.clone(), "reminder_added".to_string());
+                    }
+                    Err(err) => {
+                        eprintln!("[PERF][VOICE] reminder_add_err arg={arg_str:?} err={err}");
+                        return (
+                            format!(
+                                "Maaf, pengingat gagal disimpan ({err}). Coba sebutkan seperti 5 menit lagi minum air."
+                            ),
+                            "openrouter_audio_reply".to_string(),
+                        );
+                    }
+                }
+            }
+            (parsed.reply.clone(), "openrouter_audio_reply".to_string())
+        }
+        "note" => {
+            if !arg_str.is_empty() {
+                let storage = app.state::<StorageState>();
+                let lock_res = storage.conn.lock();
+                if let Ok(conn) = lock_res {
+                    if let Ok(item) = storage::add_note_item_db(&conn, arg_str, storage::now_unix()) {
+                        eprintln!("[PERF][VOICE] note_saved id={} len={}", item.id, item.content.len());
+                        return (parsed.reply.clone(), "note_saved".to_string());
+                    }
+                }
+            }
+            (parsed.reply.clone(), "openrouter_audio_reply".to_string())
+        }
+        "media_control" => {
+            let platform = app.state::<PlatformState>();
+            let res = match arg_str {
+                "next" => platform.provider.media_next(),
+                "prev" | "previous" => platform.provider.media_prev(),
+                "shuffle" => platform.provider.media_toggle_shuffle(),
+                "repeat" => platform.provider.media_toggle_repeat(),
+                _ => platform.provider.media_play_pause(),
+            };
+            let snap = platform.provider.get_snapshot();
+            let _ = app.emit("os-snapshot", &snap);
+            if let Err(err) = res {
+                eprintln!("[PERF][VOICE] media_err: {err}");
+            } else {
+                eprintln!("[PERF][VOICE] media_control={arg_str}");
+            }
+            (parsed.reply.clone(), "media_controlled".to_string())
+        }
+        "volume_control" => {
+            let platform = app.state::<PlatformState>();
+            let snap = platform.provider.get_snapshot();
+            let lower = arg_str.to_lowercase();
+            let res = if lower == "mute" {
+                if !snap.volume.muted {
+                    platform.provider.toggle_mute()
+                } else {
+                    Ok(())
+                }
+            } else if lower == "unmute" {
+                if snap.volume.muted {
+                    platform.provider.toggle_mute()
+                } else {
+                    Ok(())
+                }
+            } else if let Some(target) = compute_target_volume(snap.volume.percent, arg_str) {
+                platform.provider.set_volume(target)
+            } else {
+                platform.provider.toggle_mute()
+            };
+            let updated = platform.provider.get_snapshot();
+            let _ = app.emit("os-snapshot", &updated);
+            if let Err(err) = res {
+                eprintln!("[PERF][VOICE] volume_err: {err}");
+            } else {
+                eprintln!("[PERF][VOICE] volume_control={arg_str} new={}%", updated.volume.percent);
+            }
+            (parsed.reply.clone(), "volume_controlled".to_string())
+        }
+        "query_context" => {
+            let is_id = pick_neural_voice(&parsed.transcript) == "id-ID-GadisNeural"
+                || pick_neural_voice(&parsed.reply) == "id-ID-GadisNeural";
+            let target = arg_str.to_lowercase();
+            let mut parts: Vec<String> = Vec::new();
+
+            if target == "reminders" || target == "all" || target.is_empty() {
+                let storage = app.state::<StorageState>();
+                let items = storage
+                    .conn
+                    .lock()
+                    .ok()
+                    .and_then(|c| storage::list_reminders_db(&c).ok())
+                    .unwrap_or_default();
+                if items.is_empty() {
+                    parts.push(if is_id {
+                        "Tidak ada pengingat aktif saat ini.".to_string()
+                    } else {
+                        "You have no active reminders.".to_string()
+                    });
+                } else {
+                    let preview: Vec<String> = items
+                        .iter()
+                        .take(3)
+                        .map(|r| format!("{} ({})", r.title, r.formatted_due))
+                        .collect();
+                    parts.push(if is_id {
+                        format!("Ada {} pengingat: {}.", items.len(), preview.join(", "))
+                    } else {
+                        format!("You have {} reminders: {}.", items.len(), preview.join(", "))
+                    });
+                }
+            }
+
+            if target == "battery" || target == "all" {
+                let snap = app.state::<PlatformState>().provider.get_snapshot();
+                if snap.battery.present {
+                    parts.push(if is_id {
+                        format!(
+                            "Baterai {} persen{}.",
+                            snap.battery.percent,
+                            if snap.battery.charging { " dan sedang mengisi" } else { "" }
+                        )
+                    } else {
+                        format!(
+                            "Battery is at {} percent{}.",
+                            snap.battery.percent,
+                            if snap.battery.charging { " and charging" } else { "" }
+                        )
+                    });
+                }
+            }
+
+            if target == "ai_usage" || target == "all" {
+                let usage = ai_usage::collect_all_ai_usage(Some(config_dir)).await;
+                if let Some(first) = usage.first() {
+                    parts.push(if is_id {
+                        format!("Kuota {}: {} ({}%).", first.name, first.reset_label, first.used_percent)
+                    } else {
+                        format!("{} quota: {} ({}%).", first.name, first.reset_label, first.used_percent)
+                    });
+                }
+            }
+
+            if target == "notes" {
+                let storage = app.state::<StorageState>();
+                let items = storage
+                    .conn
+                    .lock()
+                    .ok()
+                    .and_then(|c| storage::list_notes_db(&c).ok())
+                    .unwrap_or_default();
+                parts.push(if items.is_empty() {
+                    if is_id { "Catatan Anda masih kosong.".to_string() } else { "Your notes are empty.".to_string() }
+                } else {
+                    items
+                        .iter()
+                        .take(3)
+                        .map(|n| n.content.as_str())
+                        .collect::<Vec<_>>()
+                        .join(". ")
+                });
+            }
+
+            if target == "media" {
+                let snap = app.state::<PlatformState>().provider.get_snapshot();
+                parts.push(if snap.media.has_media {
+                    format!("{} - {}", snap.media.title, snap.media.artist)
+                } else if is_id {
+                    "Tidak ada media yang sedang diputar.".to_string()
+                } else {
+                    "No media is currently playing.".to_string()
+                });
+            }
+
+            let summary = if parts.is_empty() {
+                parsed.reply.clone()
+            } else {
+                parts.join(" ")
+            };
+            (summary, "context_queried".to_string())
+        }
+        _ => (parsed.reply.clone(), "openrouter_audio_reply".to_string()),
+    }
+}

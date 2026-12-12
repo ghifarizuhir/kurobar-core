@@ -1,0 +1,155 @@
+{
+  "$schema": "https://tr.designtokens.org/format/",
+  "color": {
+    "primitive": {
+      "black": { "$type": "color", "$value": "#000000" },
+      "white": { "$type": "color", "$value": "#ffffff" },
+      "charcoal-900": { "$type": "color", "$value": "#171719" },
+      "charcoal-850": { "$type": "color", "$value": "#1e1e20" },
+      "charcoal-800": { "$type": "color", "$value": "#262628" },
+      "charcoal-700": { "$type": "color", "$value": "#303030" },
+      "blue-500": { "$type": "color", "$value": "#0a84ff" },
+      "green-500": { "$type": "color", "$value": "#30d158" },
+      "amber-500": { "$type": "color", "$value": "#ff9f0a" },
+      "red-500": { "$type": "color", "$value": "#ff453a" },
+      "ai-green": { "$type": "color", "$value": "#00ff88" },
+      "ai-yellow": { "$type": "color", "$value": "#f2ff00" },
+      "ai-red": { "$type": "color", "$value": "#ff3f00" }
+    },
+    "surface": {
+      "notch": { "$type": "color", "$value": "{color.primitive.black}", "$description": "Primary closed and expanded notch surface" },
+      "panel": { "$type": "color", "$value": "{color.primitive.charcoal-850}", "$description": "Companion settings window background" },
+      "sidebar": { "$type": "color", "$value": "{color.primitive.charcoal-900}", "$description": "Settings sidebar background" },
+      "card": { "$type": "color", "$value": "#ffffff14", "$description": "8% white tonal surface" },
+      "card-strong": { "$type": "color", "$value": "#ffffff1f", "$description": "12% white hover/active surface" },
+      "hover": { "$type": "color", "$value": "#ffffff10", "$description": "6% white subtle hover fill" },
+      "selected": { "$type": "color", "$value": "#ffffff26", "$description": "15% white active tool fill" },
+      "pill": { "$type": "color", "$value": "#ffffff2e", "$description": "18% white secondary pill fill" },
+      "art-fallback": { "$type": "color", "$value": "{color.primitive.charcoal-800}", "$description": "Album art placeholder surface" },
+      "scrim": { "$type": "color", "$value": "#00000080", "$description": "50% dark wash scrim over album art" }
+    },
+    "ink": {
+      "primary": { "$type": "color", "$value": "{color.primitive.white}" },
+      "dim": { "$type": "color", "$value": "#ffffffa6", "$description": "65% white secondary text and inactive glyphs" },
+      "faint": { "$type": "color", "$value": "#ffffff66", "$description": "40% white placeholders and subtle metadata" },
+      "on-accent": { "$type": "color", "$value": "{color.primitive.white}" }
+    },
+    "border": {
+      "hairline": { "$type": "color", "$value": "#ffffff1a", "$description": "10% white horizontal divider" },
+      "input-rest": { "$type": "color", "$value": "#ffffff33", "$description": "20% white text field stroke" },
+      "input-focus": { "$type": "color", "$value": "{color.primitive.blue-500}" }
+    },
+    "brand": {
+      "accent": { "$type": "color", "$value": "{color.primitive.blue-500}" }
+    },
+    "status": {
+      "success": { "$type": "color", "$value": "{color.primitive.green-500}" },
+      "warning": { "$type": "color", "$value": "{color.primitive.amber-500}" },
+      "danger": { "$type": "color", "$value": "{color.primitive.red-500}" },
+      "ai-ample": { "$type": "color", "$value": "{color.primitive.ai-green}" },
+      "ai-watch": { "$type": "color", "$value": "{color.primitive.ai-yellow}" },
+      "ai-critical": { "$type": "color", "$value": "{color.primitive.ai-red}" },
+      "ai-track": { "$type": "color", "$value": "{color.primitive.charcoal-700}" }
+    },
+    "control": {
+      "slider-track": { "$type": "color", "$value": "#ffffff38" },
+      "slider-fill": { "$type": "color", "$value": "{color.primitive.white}" }
+    }
+  },
+  "dimension": {
+    "notch": {
+      "base-width": { "$type": "dimension", "$value": "560px" },
+      "expanded-width": { "$type": "dimension", "$value": "520px" },
+      "expanded-content-width": { "$type": "dimension", "$value": "480px" },
+      "ear-max": { "$type": "dimension", "$value": "10px" },
+      "mini-width": { "$type": "dimension", "$value": "96px" },
+      "mini-height": { "$type": "dimension", "$value": "6px" },
+      "idle-width": { "$type": "dimension", "$value": "150px" },
+      "idle-height": { "$type": "dimension", "$value": "30px" },
+      "media-width": { "$type": "dimension", "$value": "220px" },
+      "media-height": { "$type": "dimension", "$value": "32px" },
+      "volume-width": { "$type": "dimension", "$value": "250px" },
+      "volume-height": { "$type": "dimension", "$value": "34px" },
+      "peek-width": { "$type": "dimension", "$value": "320px" },
+      "peek-height": { "$type": "dimension", "$value": "38px" },
+      "task-width": { "$type": "dimension", "$value": "420px" },
+      "task-height": { "$type": "dimension", "$value": "60px" },
+      "ai-wing-width": { "$type": "dimension", "$value": "48px" }
+    },
+    "radius": {
+      "slider": { "$type": "dimension", "$value": "2px" },
+      "mini": { "$type": "dimension", "$value": "3px" },
+      "compact-art": { "$type": "dimension", "$value": "5px" },
+      "input": { "$type": "dimension", "$value": "12px" },
+      "big-art": { "$type": "dimension", "$value": "12px" },
+      "pill": { "$type": "dimension", "$value": "13px" },
+      "row": { "$type": "dimension", "$value": "14px" },
+      "idle": { "$type": "dimension", "$value": "15px" },
+      "media": { "$type": "dimension", "$value": "16px" },
+      "volume": { "$type": "dimension", "$value": "17px" },
+      "peek": { "$type": "dimension", "$value": "19px" },
+      "icon-btn": { "$type": "dimension", "$value": "22px" },
+      "task": { "$type": "dimension", "$value": "26px" },
+      "expanded": { "$type": "dimension", "$value": "32px" }
+    },
+    "space": {
+      "2": { "$type": "dimension", "$value": "2px" },
+      "4": { "$type": "dimension", "$value": "4px" },
+      "6": { "$type": "dimension", "$value": "6px" },
+      "8": { "$type": "dimension", "$value": "8px" },
+      "10": { "$type": "dimension", "$value": "10px" },
+      "12": { "$type": "dimension", "$value": "12px" },
+      "14": { "$type": "dimension", "$value": "14px" },
+      "16": { "$type": "dimension", "$value": "16px" },
+      "18": { "$type": "dimension", "$value": "18px" },
+      "20": { "$type": "dimension", "$value": "20px" }
+    },
+    "component": {
+      "compact-art": { "$type": "dimension", "$value": "20px" },
+      "big-art": { "$type": "dimension", "$value": "58px" },
+      "tool-btn": { "$type": "dimension", "$value": "32px" },
+      "transport-sm": { "$type": "dimension", "$value": "34px" },
+      "transport-md": { "$type": "dimension", "$value": "42px" },
+      "transport-lg": { "$type": "dimension", "$value": "46px" },
+      "pill-height": { "$type": "dimension", "$value": "26px" },
+      "task-badge": { "$type": "dimension", "$value": "34px" },
+      "slider-rest": { "$type": "dimension", "$value": "4px" },
+      "slider-hover": { "$type": "dimension", "$value": "7px" },
+      "slider-hit": { "$type": "dimension", "$value": "16px" },
+      "slider-inline-width": { "$type": "dimension", "$value": "84px" },
+      "battery-width": { "$type": "dimension", "$value": "25px" },
+      "battery-height": { "$type": "dimension", "$value": "12px" },
+      "ai-ring-closed": { "$type": "dimension", "$value": "18px" },
+      "ai-ring-open": { "$type": "dimension", "$value": "36px" },
+      "eq-bar-width": { "$type": "dimension", "$value": "3px" },
+      "eq-bar-height": { "$type": "dimension", "$value": "14px" }
+    },
+    "font-size": {
+      "display": { "$type": "dimension", "$value": "40px" },
+      "title": { "$type": "dimension", "$value": "15px" },
+      "body": { "$type": "dimension", "$value": "13px" },
+      "pill": { "$type": "dimension", "$value": "12px" },
+      "caption": { "$type": "dimension", "$value": "11px" },
+      "micro": { "$type": "dimension", "$value": "10px" }
+    }
+  },
+  "fontFamily": {
+    "sans": { "$type": "fontFamily", "$value": "Inter, system-ui, sans-serif" },
+    "mono": { "$type": "fontFamily", "$value": "IBM Plex Mono, Cascadia Mono, Consolas, monospace" }
+  },
+  "fontWeight": {
+    "light": { "$type": "fontWeight", "$value": 300 },
+    "regular": { "$type": "fontWeight", "$value": 400 },
+    "medium": { "$type": "fontWeight", "$value": 500 },
+    "semibold": { "$type": "fontWeight", "$value": 600 }
+  },
+  "duration": {
+    "hover-intent": { "$type": "duration", "$value": "140ms" },
+    "collapse-delay": { "$type": "duration", "$value": "300ms" },
+    "notch-transition": { "$type": "duration", "$value": "480ms" },
+    "volume-peek": { "$type": "duration", "$value": "1600ms" },
+    "quick-peek": { "$type": "duration", "$value": "3000ms" },
+    "task-banner": { "$type": "duration", "$value": "5000ms" },
+    "ai-ring-spin": { "$type": "duration", "$value": "1400ms" }
+  }
+}

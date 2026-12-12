@@ -1,0 +1,21 @@
+# Local references (never track or publish)
+reference/
+
+# Node / Vite build outputs
+app/node_modules/
+app/dist/
+app/.svelte-kit/
+
+# Rust / Tauri build outputs
+app/src-tauri/target/
+app/src-tauri/gen/
+
+# Secrets, local databases, and OS artifacts
+.env
+.env.*
+*.db
+*.sqlite
+*.sqlite3
+*.log
+.DS_Store
+Thumbs.db

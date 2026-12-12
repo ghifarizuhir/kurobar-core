@@ -1,0 +1,53 @@
+# KuroBar
+
+Lightweight Dynamic Island-style desktop overlay for **Linux** and **Windows**, built with **Tauri v2 (Rust)** and **Svelte 5 (TypeScript)**.
+
+## Features
+
+- **Weightless Desktop Overlay:** Fixed `560×284px` top-center transparent window with native click-through region masking (`gdk::Window::input_shape_combine_region` on Linux, `SetWindowRgn` on Windows) and strict focus discipline (`focusable = false` by default).
+- **2.5D Voice AI Companion (`VectorBot`):** 5 semantic states (`idle`, `listening`, `thinking`, `speaking`, `proactive`) powered by **OpenRouter** audio/chat (`google/gemini-2.5-flash-lite` + `openai/gpt-4o-mini`) and **Edge-TTS** neural voice replies with barge-in support.
+- **Voice-First Notes & Reminders:** SQLite-backed structured note cards (`Dictate`, 1-click copy, inline typo edit) and full-height active reminder board (`Ask Agent`, due badges, 1-click done).
+- **Media Control & Cover-Art Wash:** MPRIS2 (`gdbus` on Linux) and WinRT SMTC (on Windows) with adaptive cover-art backdrop wash when expanded on the Media tab.
+- **AI Usage Monitor:** Real-time OpenRouter `/api/v1/key` usage and local CLI session quotas (`Claude`, `Codex`, `Gemini`) with configurable threshold alerts.
+- **Live OS Peeks:** Instant transient pills for Volume/Mute, Caps Lock, Battery charging/low, and Bluetooth devices, plus collapsible **Mini Mode** (`96×6px`) with global cursor eye-tracking on the Idle mascot.
+
+## Project Structure
+
+- `app/` — Tauri v2 + Svelte 5 application (`src/` frontend, `src-tauri/` Rust backend)
+- `notch-mvp/` — Design system (`DESIGN.md`), architecture (`ARCHITECTURE.md`), and FigCraft source (`notch-mvp.figcraft`)
+
+## Prerequisites
+
+### Common
+- **Node.js** 18+ and **npm**
+- **Rust** toolchain (`cargo`, `rustc`)
+- **OpenRouter API Key** (configured inside the Notch **Settings** tab for cloud voice & AI quota tracking)
+- *(Optional for neural TTS)* Python `edge-tts` (`pip install edge-tts`)
+
+### Linux
+- WebKitGTK & GTK3 dev libraries (for Tauri v2)
+- `pw-record` (PipeWire) or `arecord` (ALSA) for mic capture
+- `ffplay` (or `spd-say` fallback) for TTS playback
+- `wpctl` / `gdbus` / `bluetoothctl` for OS volume, media, and Bluetooth telemetry
+
+### Windows
+- WebView2 Runtime & MSVC build tools (for Tauri v2)
+- Native Win32/WinRT integration (`SetWindowRgn`, WASAPI, SMTC, `GetSystemPowerStatus`, `winmm` MCI mic capture)
+
+## Development
+
+```bash
+cd app
+npm install
+npm run tauri dev
+```
+
+### Checks & Tests
+
+```bash
+# Frontend type-check & production bundle
+npm --prefix app run check && npm --prefix app run build
+
+# Rust backend unit tests
+cargo test --manifest-path app/src-tauri/Cargo.toml --offline
+```
