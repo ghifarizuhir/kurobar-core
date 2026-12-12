@@ -249,7 +249,8 @@ All copy must match the FigCraft text. FigCraft IDs are included so the visual s
 - `<title>`: `kurobar — Stay in flow. Let the notch handle the rest.`
 - Description: `A weightless 560×284px desktop overlay for Linux & Windows. Voice notes, reminders, media control, and live AI quota — always one glance away.`
 - Canonical URL: set once the domain is known (placeholder in `index.html`).
-- Open Graph/Twitter: title, description, `og-image.png` (export the hero art at 1200×630), `theme-color: #080B0F`.
+- Canonical/Open Graph/Twitter URLs are generated from `VITE_SITE_URL` at build time (default `https://kurobar.example`); set it for the production domain so the OG image URL is absolute.
+- Open Graph/Twitter: title, description, `og-image.png` (export the hero art at 1200×630), `og:image:width/height/alt`, `theme-color: #080B0F`.
 - `lang="en"`, favicon from the app icon mark, JSON-LD optional (`SoftwareApplication` with name, OS, offers free) — include if it stays simple.
 
 ## 12. Performance

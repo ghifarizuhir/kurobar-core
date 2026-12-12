@@ -57,6 +57,14 @@ npm run dev
 
 Build the static bundle with `npm run build`; the output is `landing/dist/`.
 
+Set `VITE_SITE_URL` for production builds so the canonical and Open Graph URLs are absolute, for example:
+
+```bash
+VITE_SITE_URL=https://kurobar.app npm run build
+```
+
+The default is `https://kurobar.example`.
+
 ### Checks & Tests
 
 ```bash
