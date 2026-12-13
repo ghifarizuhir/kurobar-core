@@ -11,6 +11,7 @@
 //!   sync-host --dir DIR --devices
 //!   sync-host --dir DIR --revoke DEVICE_ID
 
+use kurobar_client::keys::rotate_space_key;
 use kurobar_client::presence::{
     open_command, seal_status, MediaStatus, NotchPresence, RemoteAction, SealedBlob, StatusPayload,
     VolumeStatus, STATUS_KIND_NOTCH, STATUS_PROTOCOL_VERSION,
@@ -19,7 +20,7 @@ use kurobar_lib::sync::client::RelayClient;
 use kurobar_lib::sync::config::{platform, SyncConfig};
 use kurobar_lib::sync::engine::SyncEngine;
 use kurobar_lib::sync::pairing::{
-    approve_pending, ensure_host_config, map_pairing_status, pair_uri,
+    approve_pending, ensure_host_config, map_pairing_status, pair_uri, JoinOutcome, JoinSession,
 };
 use kurobar_store::{
     add_note_item_db, add_reminder_db, get_state, init_connection, list_notes_db,
@@ -42,6 +43,8 @@ fn args() -> HashMap<String, String> {
             || key == "--list-notes"
             || key == "--presence"
             || key == "--paused"
+            || key == "--rotate"
+            || key == "--epoch"
         {
             map.insert(key, String::new());
             continue;
@@ -158,11 +161,13 @@ async fn main() -> Result<(), Box<dyn Error>> {
     }
 
     if let Some(device_id) = args.get("--revoke") {
-        let config = load_config(&dir)?;
-        RelayClient::new(&config)?
-            .revoke_device(&config.space_id, device_id)
-            .await?;
+        let mut config = load_config(&dir)?;
+        let client = RelayClient::new(&config)?;
+        client.revoke_device(&config.space_id, device_id).await?;
+        let epoch = rotate_space_key(&mut config, &client).await?;
+        config.save(&dir)?;
         println!("REVOKED={device_id}");
+        println!("ROTATED={epoch}");
         return Ok(());
     }
 
@@ -180,6 +185,56 @@ async fn main() -> Result<(), Box<dyn Error>> {
         return Ok(());
     }
 
+    if let Some(uri) = args.get("--join") {
+        if load_config(&dir).is_ok() {
+            return Err("this directory already has a sync config".into());
+        }
+        let name = args
+            .get("--name")
+            .map(String::as_str)
+            .unwrap_or("sync-host-b");
+        let device_id = {
+            let conn = db.lock().map_err(|e| e.to_string())?;
+            kurobar_store::ensure_device_id(&conn)?
+        };
+        let (session, start) = JoinSession::start(uri, device_id, name, &platform()).await?;
+        println!("SAS={}", start.sas);
+        println!("SPACE={}", start.space_id);
+        std::io::stdout().flush()?;
+        for _ in 0..120 {
+            match session.poll().await? {
+                JoinOutcome::Approved(config) => {
+                    config.save(&dir)?;
+                    println!("JOINED={}", config.device_id);
+                    println!("EPOCH={}", config.current_epoch());
+                    return Ok(());
+                }
+                JoinOutcome::Expired => return Err("pairing expired or used".into()),
+                JoinOutcome::Pending => tokio::time::sleep(Duration::from_secs(2)).await,
+            }
+        }
+        return Err("pairing timed out".into());
+    }
+
+    if args.contains_key("--rotate") {
+        let mut config = load_config(&dir)?;
+        let client = RelayClient::new(&config)?;
+        let epoch = rotate_space_key(&mut config, &client).await?;
+        config.save(&dir)?;
+        println!("ROTATED={epoch}");
+        return Ok(());
+    }
+
+    if args.contains_key("--epoch") {
+        let config = load_config(&dir)?;
+        println!(
+            "EPOCH={} KEYS={}",
+            config.current_epoch(),
+            config.space_keys.len()
+        );
+        return Ok(());
+    }
+
     if args.contains_key("--presence") {
         return run_presence(&args, &dir, db).await;
     }
@@ -187,11 +242,14 @@ async fn main() -> Result<(), Box<dyn Error>> {
     if let Some(seconds) = args.get("--sync") {
         let seconds = seconds.parse::<u64>()?;
         let config = load_config(&dir)?;
-        let engine = SyncEngine::new(config.clone(), db.clone())?;
+        let mut engine = SyncEngine::new(config.clone(), db.clone())?;
         let mut last = String::new();
         for _ in 0..(seconds / 2).max(1) {
             match engine.sync_once().await {
                 Ok(report) => {
+                    if report.keys_updated {
+                        let _ = engine.config().save(&dir);
+                    }
                     let signature = format!(
                         "{}|{}|{}|{}",
                         report.pushed,

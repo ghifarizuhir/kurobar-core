@@ -8,9 +8,10 @@
 use crate::platform::{OsSnapshot, PlatformProvider, PlatformState};
 use crate::storage::StorageState;
 use kurobar_client::client::RelayClient;
+use kurobar_client::keys::sync_epoch_keys;
 use kurobar_client::presence::{
-    open_command, seal_status, MediaStatus, NotchPresence, RemoteAction, SealedBlob, StatusPayload,
-    STATUS_KIND_NOTCH, STATUS_PROTOCOL_VERSION,
+    open_command_with_config, seal_status, MediaStatus, NotchPresence, RemoteAction, SealedBlob,
+    StatusPayload, STATUS_KIND_NOTCH, STATUS_PROTOCOL_VERSION,
 };
 use kurobar_client::SyncConfig;
 use kurobar_store::{get_state, now_unix, set_state};
@@ -34,7 +35,7 @@ pub fn spawn_presence_loop(app: AppHandle) {
         let mut devices: Option<DeviceCache> = None;
 
         loop {
-            let config = {
+            let mut config = {
                 let state = app.state::<SyncState>();
                 match SyncConfig::load(&state.config_dir) {
                     Ok(Some(config)) => config,
@@ -57,6 +58,9 @@ pub fn spawn_presence_loop(app: AppHandle) {
                 last_presence = None;
                 devices = None;
             }
+            if sync_epoch_keys(&mut config, &client).await.unwrap_or(false) {
+                save_config(&app, &config);
+            }
             let Ok(space_key) = config.space_key() else {
                 tokio::time::sleep(POLL_INTERVAL).await;
                 continue;
@@ -76,7 +80,7 @@ pub fn spawn_presence_loop(app: AppHandle) {
                 &mut last_publish,
             )
             .await;
-            poll_commands(&app, &client, &config, &space_key, &mut devices).await;
+            poll_commands(&app, &client, &config, &mut devices).await;
 
             tokio::time::sleep(POLL_INTERVAL).await;
         }
@@ -165,7 +169,6 @@ async fn poll_commands(
     app: &AppHandle,
     client: &RelayClient,
     config: &SyncConfig,
-    space_key: &[u8; 32],
     devices: &mut Option<DeviceCache>,
 ) {
     let since = command_cursor(app);
@@ -222,8 +225,8 @@ async fn poll_commands(
             ciphertext: record.ciphertext.clone(),
             sig: record.sig.clone(),
         };
-        let command = open_command(
-            space_key,
+        let command = open_command_with_config(
+            config,
             &sender,
             &record.from_device_id,
             &config.device_id,
@@ -278,6 +281,11 @@ fn apply_optimistic(app: &AppHandle, action: &RemoteAction) {
         _ => return,
     }
     platform.update_latest(snapshot);
+}
+
+fn save_config(app: &AppHandle, config: &SyncConfig) {
+    let state = app.state::<SyncState>();
+    let _ = config.save(&state.config_dir);
 }
 
 fn command_cursor(app: &AppHandle) -> i64 {

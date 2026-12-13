@@ -53,6 +53,7 @@ impl CliStore {
             x25519_public: self.x25519_public.clone(),
             space_key: self.space_key.clone(),
             epoch: self.epoch,
+            space_keys: Vec::new(),
         }
     }
 }
@@ -104,9 +105,9 @@ async fn main() -> Result<(), Box<dyn Error>> {
         let mut conn = db_a.lock().unwrap();
         add_note_item_db(&mut conn, "desktop A -> B", now_unix())?;
     }
-    let engine_a = SyncEngine::new(config_a.clone(), db_a.clone())?;
+    let mut engine_a = SyncEngine::new(config_a.clone(), db_a.clone())?;
     engine_a.sync_once().await?;
-    let engine_b = SyncEngine::new(config_b.clone(), db_b.clone())?;
+    let mut engine_b = SyncEngine::new(config_b.clone(), db_b.clone())?;
     engine_b.sync_once().await?;
     {
         let conn = db_b.lock().unwrap();
