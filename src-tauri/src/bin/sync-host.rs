@@ -11,14 +11,19 @@
 //!   sync-host --dir DIR --devices
 //!   sync-host --dir DIR --revoke DEVICE_ID
 
+use kurobar_client::presence::{
+    open_command, seal_status, MediaStatus, NotchPresence, RemoteAction, SealedBlob, StatusPayload,
+    VolumeStatus, STATUS_KIND_NOTCH, STATUS_PROTOCOL_VERSION,
+};
+use kurobar_lib::sync::client::RelayClient;
 use kurobar_lib::sync::config::{platform, SyncConfig};
 use kurobar_lib::sync::engine::SyncEngine;
 use kurobar_lib::sync::pairing::{
     approve_pending, ensure_host_config, map_pairing_status, pair_uri,
 };
-use kurobar_lib::sync::client::RelayClient;
 use kurobar_store::{
-    add_note_item_db, add_reminder_db, init_connection, list_notes_db, list_reminders_db, now_unix,
+    add_note_item_db, add_reminder_db, get_state, init_connection, list_notes_db,
+    list_reminders_db, now_unix, set_state,
 };
 use rusqlite::Connection;
 use std::collections::HashMap;
@@ -26,13 +31,18 @@ use std::error::Error;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 fn args() -> HashMap<String, String> {
     let mut map = HashMap::new();
     let mut values = std::env::args().skip(1);
     while let Some(key) = values.next() {
-        if key == "--pair" || key == "--devices" || key == "--list-notes" {
+        if key == "--pair"
+            || key == "--devices"
+            || key == "--list-notes"
+            || key == "--presence"
+            || key == "--paused"
+        {
             map.insert(key, String::new());
             continue;
         }
@@ -107,9 +117,7 @@ async fn main() -> Result<(), Box<dyn Error>> {
             .and_then(|value| value.parse::<u64>().ok())
             .unwrap_or(180);
         for _ in 0..timeout {
-            let status = client
-                .pairing_status(&pairing.pairing_id, None)
-                .await?;
+            let status = client.pairing_status(&pairing.pairing_id, None).await?;
             let view = map_pairing_status(&config, &pairing.pairing_id, status);
             if let Some(pending) = &view.pending_device {
                 println!(
@@ -172,6 +180,10 @@ async fn main() -> Result<(), Box<dyn Error>> {
         return Ok(());
     }
 
+    if args.contains_key("--presence") {
+        return run_presence(&args, &dir, db).await;
+    }
+
     if let Some(seconds) = args.get("--sync") {
         let seconds = seconds.parse::<u64>()?;
         let config = load_config(&dir)?;
@@ -211,4 +223,156 @@ async fn main() -> Result<(), Box<dyn Error>> {
     }
 
     Err("nothing to do; pass --pair, --note, --sync, --devices, --list-notes, or --revoke".into())
+}
+
+const HARNESS_CURSOR_KEY: &str = "harness_command_cursor";
+
+async fn run_presence(
+    args: &HashMap<String, String>,
+    dir: &Path,
+    db: Arc<Mutex<Connection>>,
+) -> Result<(), Box<dyn Error>> {
+    let config = load_config(dir)?;
+    let client = RelayClient::new(&config)?;
+    let space_key = config.space_key()?;
+    let secret = config.ed25519_secret()?;
+    let title = args
+        .get("--title")
+        .cloned()
+        .unwrap_or_else(|| "Harness Song".to_string());
+    let artist = args
+        .get("--artist")
+        .cloned()
+        .unwrap_or_else(|| "KuroBar Test".to_string());
+    let mut playing = !args.contains_key("--paused");
+    let mut volume = args
+        .get("--volume")
+        .and_then(|value| value.parse::<u8>().ok())
+        .unwrap_or(64);
+    let mut muted = false;
+    let mut position = args
+        .get("--position")
+        .and_then(|value| value.parse::<u64>().ok())
+        .unwrap_or(30);
+    let duration = args
+        .get("--duration")
+        .and_then(|value| value.parse::<u64>().ok())
+        .unwrap_or(180);
+    let seconds = args
+        .get("--seconds")
+        .and_then(|value| value.parse::<u64>().ok())
+        .unwrap_or(60);
+    let mut keys = client.device_public_keys(&config.space_id).await?;
+    let started = Instant::now();
+
+    println!(
+        "PRESENCE_START device={} seconds={seconds}",
+        config.device_id
+    );
+    std::io::stdout().flush()?;
+
+    while started.elapsed() < Duration::from_secs(seconds) {
+        let updated_at = now_unix();
+        let presence = NotchPresence {
+            media: MediaStatus {
+                has_media: true,
+                playing,
+                title: title.clone(),
+                artist: artist.clone(),
+                source_app: "harness".into(),
+                position_secs: position,
+                duration_secs: duration,
+                shuffle: false,
+                repeat: false,
+            },
+            volume: VolumeStatus {
+                percent: volume,
+                muted,
+            },
+        };
+        let payload = StatusPayload {
+            v: STATUS_PROTOCOL_VERSION,
+            updated_at,
+            presence,
+        };
+        let blob = seal_status(
+            &space_key,
+            &secret,
+            &config.device_id,
+            STATUS_KIND_NOTCH,
+            &payload,
+        )?;
+        client
+            .put_status(&config.space_id, STATUS_KIND_NOTCH, updated_at, &blob)
+            .await?;
+        println!(
+            "STATUS updated_at={updated_at} playing={playing} volume={volume} muted={muted} position={position} title={title:?}"
+        );
+        std::io::stdout().flush()?;
+
+        let since = {
+            let conn = db.lock().map_err(|e| e.to_string())?;
+            get_state(&conn, HARNESS_CURSOR_KEY)?
+                .and_then(|value| value.parse::<i64>().ok())
+                .unwrap_or(0)
+        };
+        if let Ok(batch) = client.commands(&config.space_id, since, 50).await {
+            for record in batch.commands {
+                if record.target_device_id != config.device_id {
+                    set_harness_cursor(&db, record.seq)?;
+                    continue;
+                }
+                if !keys.contains_key(&record.from_device_id) {
+                    keys = client.device_public_keys(&config.space_id).await?;
+                }
+                if let Some(public) = keys.get(&record.from_device_id).copied() {
+                    let blob = SealedBlob {
+                        nonce: record.nonce.clone(),
+                        ciphertext: record.ciphertext.clone(),
+                        sig: record.sig.clone(),
+                    };
+                    if let Ok(command) = open_command(
+                        &space_key,
+                        &public,
+                        &record.from_device_id,
+                        &config.device_id,
+                        &record.command_id,
+                        record.created_at,
+                        &blob,
+                    ) {
+                        println!(
+                            "COMMAND={} from={}",
+                            serde_json::to_string(&command.action)?,
+                            record.from_device_id
+                        );
+                        match command.action {
+                            RemoteAction::PlayPause => playing = !playing,
+                            RemoteAction::Next | RemoteAction::Prev => position = 0,
+                            RemoteAction::SetVolume { percent } => volume = percent,
+                            RemoteAction::ToggleMute => muted = !muted,
+                            RemoteAction::Seek { position_secs } => position = position_secs,
+                            RemoteAction::Shuffle | RemoteAction::Repeat => {}
+                        }
+                        println!(
+                            "STATE playing={playing} volume={volume} muted={muted} position={position}"
+                        );
+                        std::io::stdout().flush()?;
+                    }
+                }
+                set_harness_cursor(&db, record.seq)?;
+            }
+        }
+
+        if playing {
+            position = (position + 2).min(duration);
+        }
+        tokio::time::sleep(Duration::from_secs(2)).await;
+    }
+    println!("PRESENCE_DONE");
+    Ok(())
+}
+
+fn set_harness_cursor(db: &Arc<Mutex<Connection>>, seq: i64) -> Result<(), String> {
+    let conn = db.lock().map_err(|e| e.to_string())?;
+    set_state(&conn, HARNESS_CURSOR_KEY, &seq.to_string())
 }

@@ -1,5 +1,7 @@
 //! Tauri adapter around the shared `kurobar-client` crate.
 
+pub mod presence;
+
 pub use kurobar_client::{client, config, engine, pairing};
 
 use crate::storage::StorageState;
@@ -247,8 +249,7 @@ pub async fn sync_join_start(app: AppHandle, uri: String) -> Result<JoinStart, S
         let conn = db.lock().map_err(|e| e.to_string())?;
         ensure_device_id(&conn)?
     };
-    let (session, start) =
-        JoinSession::start(&uri, device_id, &device_name(), &platform()).await?;
+    let (session, start) = JoinSession::start(&uri, device_id, &device_name(), &platform()).await?;
     *state.pending_join.lock().map_err(|e| e.to_string())? = Some(JoinSession {
         config: session.config.clone(),
         pairing_id: session.pairing_id.clone(),

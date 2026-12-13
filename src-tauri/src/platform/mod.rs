@@ -4,7 +4,7 @@ pub mod linux;
 pub mod windows;
 
 use serde::{Deserialize, Serialize};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tauri::{AppHandle, Emitter, Manager};
 
@@ -114,6 +114,31 @@ pub trait PlatformProvider: Send + Sync {
 
 pub struct PlatformState {
     pub provider: Arc<dyn PlatformProvider>,
+    latest: Mutex<OsSnapshot>,
+}
+
+impl PlatformState {
+    pub fn new(provider: Arc<dyn PlatformProvider>) -> Self {
+        Self {
+            provider,
+            latest: Mutex::new(OsSnapshot::default()),
+        }
+    }
+
+    /// Last snapshot observed by the platform watcher. Cheap to clone; the
+    /// presence loop uses it instead of polling the OS a second time.
+    pub fn latest(&self) -> OsSnapshot {
+        self.latest
+            .lock()
+            .map(|value| value.clone())
+            .unwrap_or_default()
+    }
+
+    pub fn update_latest(&self, snapshot: OsSnapshot) {
+        if let Ok(mut latest) = self.latest.lock() {
+            *latest = snapshot;
+        }
+    }
 }
 
 pub fn create_provider() -> Arc<dyn PlatformProvider> {
@@ -165,6 +190,7 @@ pub fn spawn_platform_watcher(app: AppHandle) {
                 let current = tokio::task::spawn_blocking(move || provider.get_snapshot())
                     .await
                     .unwrap_or_default();
+                state.update_latest(current.clone());
 
                 if let Some(ref last) = prev {
                     if current.volume != last.volume {
@@ -231,6 +257,7 @@ pub fn spawn_platform_watcher(app: AppHandle) {
                         let _ = app.emit("os-peek", OsPeekEvent::CapsLock { enabled: caps });
                     }
                     if changed {
+                        state.update_latest((*last).clone());
                         let _ = app.emit("os-snapshot", &*last);
                     }
                 }

@@ -40,10 +40,9 @@ pub fn run() {
 
             app.manage(sync::SyncState::new(app_data.clone()));
             sync::spawn_sync_loop(app.handle().clone());
+            sync::presence::spawn_presence_loop(app.handle().clone());
 
-            app.manage(platform::PlatformState {
-                provider: platform::create_provider(),
-            });
+            app.manage(platform::PlatformState::new(platform::create_provider()));
             platform::spawn_platform_watcher(app.handle().clone());
             ai_usage::spawn_ai_usage_watcher(app.handle().clone(), app_data.clone());
             app.manage(config::ConfigState {
