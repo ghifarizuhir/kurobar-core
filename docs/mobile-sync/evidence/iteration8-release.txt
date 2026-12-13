@@ -1,0 +1,84 @@
+Iteration 8 — release evidence
+
+Environment
+- kurobar-mobile 1.0.0, Rust 1.96, JDK 17, NDK 27.0.12077973.
+- Android API 30 AOSP emulator for release smoke tests.
+- Local test keystore at ~/.local/share/kurobar-test/kurobar-release.jks
+  (NOT the production key and not committed).
+
+Release signing
+- Gradle reads gen/android/keystore.properties or KUROBAR_* env vars.
+- scripts/android-release.sh writes a temporary keystore.properties from env,
+  builds, verifies, and removes the file.
+- Build outputs:
+  app-arm64-release.apk  10.1 MB
+  app-arm-release.apk     8.0 MB
+- Badging:
+  package: name='app.kurobar.mobile' versionCode='10000' versionName='1.0.0'
+  application-label: 'KuroBar'
+- apksigner:
+  Verifies
+  Verified using v2 scheme (APK Signature Scheme v2): true
+  V2 Signer: certificate DN: CN=KuroBar, O=KuroBar, C=ID
+- SHA-256:
+  5bc62f0f23aee9e7f2d0fde1c04c3f8e2697d4040d41c74bf926b984ee104662  arm64
+  5e707c788decb7bd92c7a5f52ac268592280ca895727d3d9aa6a64d1e130f874  arm
+
+Release bug found and fixed
+- First release APK crashed at startup:
+  java.lang.NoSuchMethodException: androidx.work.impl.WorkDatabase_Impl.<init> []
+  at androidx.startup.InitializationProvider.onCreate
+- Cause: R8 stripped WorkManager's reflectively-created Room database.
+- Fix in app/proguard-rules.pro:
+  -keep class androidx.work.impl.WorkDatabase_Impl { *; }
+  -keep class * extends androidx.room.RoomDatabase { *; }
+  -keep class * extends androidx.work.Worker { *; }
+  -keep class app.kurobar.mobile.SyncWorker { *; }
+  -keep class app.kurobar.mobile.KeystoreHelper { *; }
+  -keep class app.kurobar.mobile.SyncNative { *; }
+  -keep class app.kurobar.mobile.CrashReporter { *; }
+  -keepclasseswithmembernames class * { native <methods>; }
+- After the fix, the x86_64 release APK installed, started, showed onboarding,
+  opened Settings/Diagnostics, and WorkManager initialized without a crash.
+
+Onboarding
+- Fresh install + pm clear shows the welcome sheet with:
+  Local-first by default / Pair with your desktop / Reminders that show up.
+- Buttons: Pair with desktop, Explore first, Skip.
+- Notification permission action shown when not granted.
+- localStorage key kurobar.onboarded.v1 suppresses it afterwards.
+- Layout uses explicit classes/margins for old AOSP WebView compatibility.
+
+Crash reporting
+- Rust panic hook writes JSON under <app-data>/crashes; Kotlin CrashReporter
+  writes java-*.txt in the same directory.
+- Test file crashes/manual-test.txt produced Diagnostics count 1.
+- "Copy latest" returned "Latest crash report copied" via execCommand fallback.
+- "Clear" removed the file and reset the count.
+- Unit tests: crash_reports_round_trip_and_prune and
+  truncates_long_panic_messages_on_char_boundaries pass in core and mobile.
+
+CI
+- mobile/.github/workflows/ci.yml: npm check, cargo test/clippy, debug APK.
+- mobile/.github/workflows/release.yml: tag v*, signed aarch64+armv7 APKs,
+  artifacts, GitHub Release.
+- core/.github/workflows/ci.yml: npm check, cargo test/clippy, desktop build.
+- sync/relay already had CI.
+- All workflow YAML parsed successfully locally. GitHub execution is pending:
+  mobile/sync repos have no remotes yet.
+
+Verification
+- kurobar-core: 24 passed + 1 ignored (keyring), clippy clean, svelte-check 0/0.
+- kurobar-mobile: 3 tests, clippy clean, svelte-check 0/0.
+- kurobar-client: 9 tests; protocol 12; store 11.
+- Signed APKs verify with apksigner v2.
+
+Screenshots
+- iteration8-onboarding.png
+- iteration8-diagnostics.png
+
+Limitations
+- Production keystore and GitHub secrets must be created by the maintainer.
+- Play Store/AAB and Play App Signing are not done.
+- Crash reports are local-only; no remote crash service.
+- Desktop release bundles are not signed.

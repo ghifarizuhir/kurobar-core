@@ -23,6 +23,10 @@ Dokumen perjalanan mobile + relay.
   pairing after rotation, revoke cleanup, rate limits, recovery.
 - [iteration-7b-report.md](iteration-7b-report.md) — OS keyring/Android Keystore,
   WorkManager background sync, Android 13+ permission, recovery UI.
+- [iteration-8-report.md](iteration-8-report.md) — signed APK, CI/release
+  workflows, local crash reporting, onboarding, distribution.
+- [release.md](release.md) — Android signing, CI/release workflows, distribution
+  checklist, and production relay TLS.
 - [evidence/](evidence/) — screenshot dan log verifikasi.
 
 Repo implementasi:

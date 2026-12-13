@@ -1,7 +1,7 @@
 # Mobile Sync — Session State (handoff)
 
-**Tanggal:** 13 Desember 2026  
-**Status:** Iterasi 0–7b selesai. Sisa Iterasi 8 (release).  
+**Tanggal:** 14 Desember 2026  
+**Status:** Iterasi 0–8 selesai. Rilis siap; publikasi opsional.  
 **Tujuan dokumen:** titik pulih setelah session compaction. Baca ini dulu sebelum
 melanjutkan; dokumen ini menggantikan ketergantungan pada riwayat chat.
 
@@ -20,9 +20,9 @@ melanjutkan; dokumen ini menggantikan ketergantungan pada riwayat chat.
 | 6 | ✅ | Presence terenkripsi, live notch card, remote media/volume, E2E nyata |
 | 7a | ✅ | Key rotation/epoch, pairing epoch, revoke cleanup, rate limit |
 | 7b | ✅ | Keyring/Keystore, WorkManager, Android 13+, recovery UX |
-| 8 | ⏳ | Release: signing, CI, crash reporting, onboarding, distribusi |
+| 8 | ✅ | Release: signing, CI, crash reporting, onboarding, distribusi |
 
-Estimasi sisa: 1–2 minggu part-time.
+Sisa: publikasi repo/GitHub Release dan opsional Play Store.
 
 ---
 
@@ -121,7 +121,7 @@ cargo clippy --workspace --all-targets -- -D warnings
 
 # core
 cd kurobar-core
-cargo test --manifest-path src-tauri/Cargo.toml --offline   # 21 passed + 1 ignored
+cargo test --manifest-path src-tauri/Cargo.toml --offline   # 24 passed + 1 ignored
 npm run check                     # 0 errors/warnings
 npm run build
 cargo build --manifest-path src-tauri/Cargo.toml --bin kurobar --offline
@@ -152,6 +152,15 @@ Iterasi 7b E2E:
 - API 35: permission prompt `POST_NOTIFICATIONS`, test notification, pairing +
   6 notes, Keystore.
 - Bukti: `docs/mobile-sync/evidence/iteration7b-*`.
+
+Iterasi 8:
+- Signed APK arm64 10.1 MB + arm 8.0 MB, versionName 1.0.0, versionCode 10000,
+  `apksigner` v2 verified.
+- Release x86_64 dipasang di API 30: onboarding, Settings, Diagnostics.
+- Bug R8 WorkManager `WorkDatabase_Impl` ditemukan dan diperbaiki lewat
+  keep rules.
+- CI mobile + desktop dan workflow release tag `v*` ditambahkan.
+- Bukti: `docs/mobile-sync/evidence/iteration8-*`, `release.md`.
 
 ---
 
@@ -192,6 +201,35 @@ Iterasi 7b E2E:
 
 ---
 
+## 5b. Iterasi 8 — selesai
+
+**Release**
+- Gradle signing dari `keystore.properties`/`KUROBAR_*`; script release
+  memverifikasi signature dan menulis SHA-256.
+- Versi 1.0.0 (`versionCode` default 10000).
+- Keep rules untuk WorkManager Room, Worker, JNI classes.
+
+**CI**
+- `kurobar-mobile/.github/workflows/ci.yml` + `release.yml`.
+- `kurobar-core/.github/workflows/ci.yml`.
+- Release workflow memakai secrets keystore dan publish GitHub Release.
+
+**Crash reporting**
+- Rust panic hook + Kotlin uncaught handler menulis laporan lokal.
+- Diagnostics di Settings mobile dan Hub Settings; copy/clear.
+- Tidak ada upload otomatis.
+
+**Onboarding**
+- Welcome sheet pertama: local-first, pairing, notification permission.
+- localStorage `kurobar.onboarded.v1`.
+
+**Batasan**
+- Workflow belum dieksekusi di GitHub karena mobile/sync belum punya remote.
+- Play Store/AAB belum; desktop bundle belum ditandatangani.
+- Crash report lokal, bukan layanan remote.
+
+---
+
 ## 6. Keputusan/risiko yang masih terbuka
 
 - **Key storage:** desktop keyring/Android Keystore sudah; fallback desktop
@@ -205,7 +243,8 @@ Iterasi 7b E2E:
 - **Reminder background:** alarm lokal baru dijadwalkan saat app dibuka.
 - **QR kamera:** pairing mobile masih paste link.
 - **Android 13+ notification permission:** sudah diuji di API 35.
-- **APK debug** ~293 MB.
+- **Release:** signed APK sudah; Play Store/AAB dan CI GitHub belum dijalankan.
+- **Crash reporting:** lokal; belum ada layanan remote.
 
 ---
 
@@ -256,13 +295,14 @@ Iterasi 7b E2E:
 ## 8. Dokumen acuan
 
 - `kurobar-core/docs/mobile-sync/analysis.md`
-- `kurobar-core/docs/mobile-sync/iteration-{0,1,2,3,4,5,6}-report.md`
+- `kurobar-core/docs/mobile-sync/iteration-{0,1,2,3,4,5,6,7a,7b,8}-report.md`
 - `kurobar-core/docs/mobile-sync/evidence/`
+- `kurobar-core/docs/mobile-sync/release.md`
 - `kurobar-relay/docs/protocol-v1.md`
 - `kurobar-sync/README.md`
 - `kurobar-mobile/README.md`
 
-Mulai Iterasi 7 dengan membaca dokumen ini dan `iteration-6-report.md`.
+Mulai dari dokumen ini; laporan per iterasi menyimpan detail dan bukti.
 
 ---
 

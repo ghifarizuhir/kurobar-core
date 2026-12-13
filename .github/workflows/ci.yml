@@ -1,0 +1,57 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 45
+    steps:
+      - name: Checkout desktop
+        uses: actions/checkout@v4
+        with:
+          path: core
+      - name: Checkout shared sync crates
+        uses: actions/checkout@v4
+        with:
+          repository: ghifarizuhir/kurobar-sync
+          path: kurobar-sync
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: core/package-lock.json
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: core/src-tauri
+      - name: Install Linux dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            libwebkit2gtk-4.1-dev \
+            libappindicator3-dev \
+            librsvg2-dev \
+            patchelf \
+            libgtk-3-dev \
+            libasound2-dev \
+            libdbus-1-dev
+      - name: Frontend
+        working-directory: core
+        run: |
+          npm ci
+          npm run check
+      - name: Rust tests
+        working-directory: core
+        run: cargo test --manifest-path src-tauri/Cargo.toml
+      - name: Rust clippy
+        working-directory: core
+        run: cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings
+      - name: Desktop build
+        working-directory: core
+        run: cargo build --manifest-path src-tauri/Cargo.toml --bin kurobar
