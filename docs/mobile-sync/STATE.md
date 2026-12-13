@@ -331,7 +331,7 @@ Commit Iterasi 7b:
 - `kurobar-core` `a2acc4f` — OS keyring desktop, status protection, Hub UI.
 - `kurobar-mobile` `757aad0` — Android Keystore, WorkManager, recovery UX.
 - `kurobar-core` `5d9735e` — laporan, evidence, handoff.
-- `angernotch` — salinan docs/evidence (diisi setelah commit).
+- `angernotch` `9937107` — salinan docs/evidence.
 
 Commit Iterasi 8:
 
@@ -339,4 +339,4 @@ Commit Iterasi 8:
 - `kurobar-mobile` `f0b74c0` — onboarding + mobile crash reports.
 - `kurobar-mobile` `0ed6190` — release signing, CI, release workflow, 1.0.0.
 - `kurobar-core` `9917c49` — laporan, evidence, release docs, desktop CI.
-- `angernotch` — salinan docs/evidence (diisi setelah commit).
+- `angernotch` `9937107` — salinan docs/evidence.
