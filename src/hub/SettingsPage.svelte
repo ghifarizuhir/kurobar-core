@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount } from "svelte";
-  import { fetchSettings, persistSettings } from "./api";
+  import { clearCrashReports, fetchCrashReports, fetchSettings, persistSettings } from "./api";
+  import type { CrashReportView } from "./types";
 
   type Theme = "classic" | "instrument";
 
@@ -13,6 +14,8 @@
   let busy = $state(false);
   let error = $state("");
   let loading = $state(true);
+  let reports = $state<CrashReportView[]>([]);
+  let diagnosticsMessage = $state("");
 
   async function load() {
     try {
@@ -21,6 +24,7 @@
       autostart = settings.autostart;
       alerts = settings.ai_quota_alerts;
       maskedKey = settings.openrouter_key_masked;
+      reports = await fetchCrashReports();
     } catch (err) {
       error = err instanceof Error ? err.message : String(err);
     } finally {
@@ -51,6 +55,51 @@
     } finally {
       busy = false;
     }
+  }
+
+  async function copyText(text: string): Promise<boolean> {
+    try {
+      await navigator.clipboard.writeText(text);
+      return true;
+    } catch {
+      // Fall back for WebViews where the async clipboard is unavailable.
+    }
+    try {
+      const area = document.createElement("textarea");
+      area.value = text;
+      area.style.position = "fixed";
+      area.style.opacity = "0";
+      document.body.appendChild(area);
+      area.focus();
+      area.select();
+      const copied = document.execCommand("copy");
+      area.remove();
+      return copied;
+    } catch {
+      return false;
+    }
+  }
+
+  async function copyLatestReport() {
+    const latest = reports[0];
+    if (!latest) return;
+    diagnosticsMessage = (await copyText(latest.body))
+      ? "Latest report copied"
+      : "Clipboard is unavailable";
+  }
+
+  async function clearReports() {
+    try {
+      await clearCrashReports();
+      reports = [];
+      diagnosticsMessage = "Crash reports cleared";
+    } catch (err) {
+      error = err instanceof Error ? err.message : String(err);
+    }
+  }
+
+  function reportTime(ts: number): string {
+    return new Date(ts * 1000).toLocaleString();
   }
 
   function reset() {
@@ -161,6 +210,49 @@
         />
       </div>
     </div>
+  </section>
+
+  <section class="hub-section">
+    <div class="hub-section-head">DIAGNOSTICS</div>
+    <div class="hub-setting-row">
+      <div>
+        <div class="hub-setting-label">Crash reports</div>
+        <div class="hub-setting-hint">
+          {reports.length === 0
+            ? "No crashes recorded. Reports stay on this device."
+            : `${reports.length} local report${reports.length === 1 ? "" : "s"} · latest ${reportTime(reports[0].created_at)}`}
+        </div>
+      </div>
+      <span class="hub-badge" class:amber={reports.length > 0}>{reports.length}</span>
+    </div>
+    <div class="hub-setting-row">
+      <div>
+        <div class="hub-setting-label">Privacy</div>
+        <div class="hub-setting-hint">
+          Reports contain a panic message or stack, app version, and platform.
+          Nothing is uploaded; review a report before sharing it.
+        </div>
+      </div>
+      <div class="hub-head-actions">
+        <button
+          type="button"
+          class="hub-btn"
+          disabled={reports.length === 0}
+          onclick={() => void copyLatestReport()}
+        >
+          Copy latest
+        </button>
+        <button
+          type="button"
+          class="hub-btn"
+          disabled={reports.length === 0}
+          onclick={() => void clearReports()}
+        >
+          Clear
+        </button>
+      </div>
+    </div>
+    {#if diagnosticsMessage}<p class="hub-saved">{diagnosticsMessage}</p>{/if}
   </section>
 
   <div class="hub-footer">

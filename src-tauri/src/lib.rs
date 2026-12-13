@@ -1,5 +1,6 @@
 pub mod ai_usage;
 pub mod config;
+pub mod crash;
 pub mod hub;
 pub mod platform;
 pub mod storage;
@@ -30,6 +31,7 @@ pub fn run() {
         .setup(|app| {
             let app_data = resolve_data_dir(app.handle());
             let _ = std::fs::create_dir_all(&app_data);
+            crash::install(&app_data);
             sync::secure::install(&app_data);
             let db_path = app_data.join("notch.db");
             let conn =
@@ -66,6 +68,8 @@ pub fn run() {
             window::set_notch_bounds,
             window::set_notch_focusable,
             window::perf_log,
+            crash::crash_reports,
+            crash::crash_clear,
             storage::get_note,
             storage::save_note,
             storage::list_notes,

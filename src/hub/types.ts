@@ -88,3 +88,9 @@ export interface SyncReportView {
   applied: number;
   updated: string[];
 }
+
+export interface CrashReportView {
+  file: string;
+  created_at: number;
+  body: string;
+}

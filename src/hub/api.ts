@@ -1,5 +1,6 @@
 import { safeInvoke } from "kurobar-ui";
 import type {
+  CrashReportView,
   DeviceView,
   HubNoteItem,
   HubPage,
@@ -94,6 +95,14 @@ export async function persistSettings(input: {
 
 export async function openHub(page?: HubPage): Promise<void> {
   await safeInvoke("open_hub", { page: page ?? null });
+}
+
+export async function fetchCrashReports(): Promise<CrashReportView[]> {
+  return (await safeInvoke<CrashReportView[]>("crash_reports")) ?? [];
+}
+
+export async function clearCrashReports(): Promise<void> {
+  await safeInvoke("crash_clear");
 }
 
 export async function fetchSyncStatus(): Promise<SyncStatusView> {
