@@ -41,6 +41,16 @@ Semua repo bersaudara di `/home/ghifari`:
 **Path dependency dev:** `kurobar-core`, `kurobar-relay`, dan `kurobar-mobile`
 memakai `../kurobar-sync/crates/...`. Jangan hapus/rename folder `kurobar-sync`.
 
+Commit Iterasi 5 (13 Desember 2026):
+
+- `kurobar-sync` `b9238c9` — shared client/engine/pairing.
+- `kurobar-core` `ee3523c` — adapter + `sync-host`.
+- `kurobar-core` `7e17e52` — laporan, evidence, handoff.
+- `kurobar-mobile` `182ced7` — pairing, sync, devices UI.
+- `kurobar-mobile` `7027460` — catatan emulator AOSP.
+- `angernotch` `8a27c2c` — salinan laporan/evidence.
+- `kurobar-relay` tidak berubah (`ffabba8`).
+
 ---
 
 ## 3. Kondisi arsitektur sekarang
