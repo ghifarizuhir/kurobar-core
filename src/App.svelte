@@ -1,27 +1,33 @@
 <script lang="ts">
   import { onDestroy, onMount } from "svelte";
-  import NotchShell from "./components/NotchShell.svelte";
-  import IdlePill from "./components/IdlePill.svelte";
-  import ExpandedShell from "./components/ExpandedShell.svelte";
-  import type { ActiveTool } from "./components/ExpandedHeader.svelte";
-  import NotesPanel from "./components/NotesPanel.svelte";
-  import RemindersPanel, { type ReminderItem } from "./components/RemindersPanel.svelte";
-  import TaskBanner from "./components/TaskBanner.svelte";
-  import MediaPlayerCard, { type MediaSnapshot } from "./components/MediaPlayerCard.svelte";
-  import MediaCompact from "./components/MediaCompact.svelte";
-  import VolumePeek from "./components/VolumePeek.svelte";
-  import QuickPeek from "./components/QuickPeek.svelte";
-  import AiUsagePanel, { type AiToolQuota } from "./components/AiUsagePanel.svelte";
-  import VoiceStage from "./components/VoiceStage.svelte";
-  import SettingsPanel, { type AppSettingsView } from "./components/SettingsPanel.svelte";
-  import type {
-    BatterySnapshot,
-    BluetoothDevice,
-    VolumeSnapshot,
-  } from "./components/StatusFooter.svelte";
-  import type { IconName } from "./components/Icon.svelte";
-  import type { NotchState } from "./core/types";
-  import { safeInvoke, safeListen } from "./core/tauri";
+  import {
+    AiUsagePanel,
+    ExpandedShell,
+    IdlePill,
+    MediaCompact,
+    MediaPlayerCard,
+    NotchShell,
+    NotesPanel,
+    QuickPeek,
+    RemindersPanel,
+    SettingsPanel,
+    TaskBanner,
+    VoiceStage,
+    VolumePeek,
+    safeInvoke,
+    safeListen,
+    type ActiveTool,
+    type AiToolQuota,
+    type AppSettingsView,
+    type BatterySnapshot,
+    type BluetoothDevice,
+    type IconName,
+    type MediaSnapshot,
+    type NotchState,
+    type ReminderItem,
+    type VolumeSnapshot
+  } from "kurobar-ui";
+  import { openHub } from "./hub/api";
 
   interface OsSnapshot {
     media: MediaSnapshot;
@@ -477,6 +483,7 @@
           sliderDragging = false;
         }}
         onOpenHub={() => {
+          void openHub();
           activeTool = "home";
           inputFocused = false;
           sliderDragging = false;

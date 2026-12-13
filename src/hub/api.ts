@@ -1,4 +1,4 @@
-import { safeInvoke } from "../core/tauri";
+import { safeInvoke } from "kurobar-ui";
 import type {
   HubNoteItem,
   HubReminderItem,

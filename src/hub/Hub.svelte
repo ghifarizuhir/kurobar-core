@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onMount } from "svelte";
   import { getCurrentWindow } from "@tauri-apps/api/window";
-  import Icon, { type IconName } from "../components/Icon.svelte";
+  import { Icon, type IconName } from "kurobar-ui";
   import appIcon from "./kurobar-mark.svg";
   import type { HubPage } from "./types";
   import ConsolePage from "./ConsolePage.svelte";

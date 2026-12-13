@@ -1,5 +1,6 @@
 import { mount } from "svelte";
-import "./styles/tokens.css";
+import "kurobar-ui/tokens.css";
+import "./styles/base.css";
 
 async function getWindowLabel(): Promise<string | null> {
   try {

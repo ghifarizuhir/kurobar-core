@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount } from "svelte";
-  import Icon from "../components/Icon.svelte";
+  import { Icon } from "kurobar-ui";
   import type { HubReminderItem } from "./types";
   import {
     createReminder,
