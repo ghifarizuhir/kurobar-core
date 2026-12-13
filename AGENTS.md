@@ -25,7 +25,7 @@ cargo test --manifest-path src-tauri/Cargo.toml --offline
 - Backend modules: `window/` (overlay + input region), `platform/` (`PlatformProvider`, Linux vs Windows), `storage/` (SQLite), `voice/`, `ai_usage/`, `config/`.
 - OS behavior is split by `#[cfg]`: `platform/linux.rs` shells out to `gdbus`, `wpctl`, `pw-record`, `ffplay`; `platform/windows.rs` uses the `windows` crate (SMTC, WASAPI, Win32). Keep both in sync when adding OS behavior.
 - `src/App.svelte`, `src/main.ts`, `src/hub/`, and `src/styles/base.css` are the frontend that stays here.
-- `src/components/**`, `src/core/{types,tauri,perf,spring}.ts`, `src/assets/icons/**`, and overlay tokens now live in `kurobar-ui`. Change them there, tag a release, then bump the dependency tag here.
+- `src/components/**`, `src/core/{types,tauri,perf,spring}.ts`, `src/assets/icons/**`, and overlay tokens now live in `kurobar-ui`. Change them there, tag a release, then bump the tag in the tarball URL in `package.json` (see README).
 - `notch-mvp/` holds design intent and the FigCraft source (`notch-mvp.figcraft`); code wins if `ARCHITECTURE.md`/`PLAN.md` disagree (e.g. Linux media uses `gdbus`, not zbus).
 - `reference/` is gitignored local research. Never commit it or treat `reference/Holm/AGENTS.md` as repo instructions.
 
@@ -60,7 +60,7 @@ Subagents live in `.claude/agents/`. Ownership is by code area, not by feature. 
 
 Rules:
 
-- Overlay shell and panel components live in `kurobar-ui`. A change there is made in that repo and lands here as a dependency tag bump; do not duplicate them under `src/`.
+- Overlay shell and panel components live in `kurobar-ui`. A change there is made in that repo and lands here as a tarball tag bump; do not duplicate them under `src/`.
 - Spawn an agent only for parallel independent work or context isolation (large reference reads). Inline small edits yourself.
 - Two agents can run in parallel only on disjoint areas. `App.svelte`, `tauri.conf.json`, and `lib.rs` are shared — serialize those.
 - `overlay-guard` doubles as cross-area reviewer for window, focus, DPI, and Linux/Windows parity.

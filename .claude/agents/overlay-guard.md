@@ -18,7 +18,7 @@ You own the overlay shell. Read `AGENTS.md` first. Code wins over docs.
 - `src-tauri/src/window/`
 - `src-tauri/src/lib.rs` (window commands only)
 - `src-tauri/tauri.conf.json`, `src-tauri/capabilities/`
-- `NotchShell`, `IdlePill`, `ExpandedShell` live in the `kurobar-ui` repository; review them there, and land changes here by bumping the dependency tag
+- `NotchShell`, `IdlePill`, `ExpandedShell` live in the `kurobar-ui` repository; review them there, and land changes here by bumping the tag in the tarball URL in `package.json`
 
 ## Invariants — never break
 

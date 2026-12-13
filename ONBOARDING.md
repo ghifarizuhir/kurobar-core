@@ -38,7 +38,7 @@ Top MCP Servers:
 ## Team Tips
 
 - **Each repository has its own lockfile.** Install with `npm install` inside `kurobar-core`, `kurobar-ui`, and `kurobar-landing`; never add a root workspace.
-- **Shared overlay UI lives in `kurobar-ui`.** `NotchShell`, `IdlePill`, `ExpandedShell`, the panels, icons, tokens, and `core/{types,tauri,perf,spring}` are consumed as a pinned Git dependency. Change them there, tag a release, then bump the tag in this repo.
+- **Shared overlay UI lives in `kurobar-ui`.** `NotchShell`, `IdlePill`, `ExpandedShell`, the panels, icons, tokens, and `core/{types,tauri,perf,spring}` are consumed as a pinned GitHub tag tarball. Change them there, tag a release, then run `npm install https://github.com/ghifarizuhir/kurobar-ui/archive/refs/tags/<tag>.tar.gz` here.
 - **The landing uses the real components.** `kurobar-landing` imports `kurobar-ui` and aliases `@tauri-apps/api` to a stub, so a shared-component change can break the site even when core checks pass.
 - **Some values are mirrored by hand and pinned by tests.** `NOTCH_GEOMETRY` in `kurobar-ui/src/core/types.ts` ↔ `PILL_GEOMETRY` in `kurobar-landing/src/lib/pill.ts`. Update both when a state changes.
 - **FigCraft is edited through the running app.** `notch-mvp/notch-mvp.figcraft` is a ZIP containing `document.json`; drive it with `figcraft-cli mcp --attach 9222` while the GUI is open. Why: headless edits overwrite the GUI's in-memory state.

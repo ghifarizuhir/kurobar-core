@@ -22,7 +22,7 @@ This repository is the application core. The marketing site lives in [kurobar-la
 - `src/` — Svelte 5 frontend (`App.svelte` state machine, Hub, styles)
 - `src-tauri/` — Rust backend and Tauri configuration
 - `notch-mvp/` — Design system (`DESIGN.md`), architecture (`ARCHITECTURE.md`), and FigCraft source (`notch-mvp.figcraft`)
-- `kurobar-ui` — Shared overlay components, icons, tokens, and frontend helpers (Git dependency)
+- `kurobar-ui` — Shared overlay components, icons, tokens, and frontend helpers (pinned GitHub tag tarball)
 
 ## Prerequisites
 
@@ -61,7 +61,13 @@ cargo test --manifest-path src-tauri/Cargo.toml --offline
 
 ### Shared UI changes
 
-Overlay components (`NotchShell`, `IdlePill`, `ExpandedShell`, panels), icons, tokens, and `src/core` helpers are not in this repository. Change them in [kurobar-ui](https://github.com/ghifarizuhir/kurobar-ui), tag a release, then bump the `kurobar-ui` dependency here.
+Overlay components (`NotchShell`, `IdlePill`, `ExpandedShell`, panels), icons, tokens, and `src/core` helpers are not in this repository. Change them in [kurobar-ui](https://github.com/ghifarizuhir/kurobar-ui), tag a release, then bump the tarball URL here:
+
+```bash
+npm install https://github.com/ghifarizuhir/kurobar-ui/archive/refs/tags/<tag>.tar.gz
+```
+
+Use the tag archive rather than a `git+https` spec: npm normalizes git dependencies to `git+ssh`, which fails on clean CI runners without SSH keys.
 
 ## License
 

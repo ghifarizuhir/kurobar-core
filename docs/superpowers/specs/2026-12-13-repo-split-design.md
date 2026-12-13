@@ -27,8 +27,8 @@ Split the single `ghifarizuhir/kurobar` repository into three public repositorie
 ## Distribution
 
 - During the integrated refactor, both consumers use `"kurobar-ui": "file:../ui"`.
-- After the split, both consumers pin a tag: `"kurobar-ui": "git+https://github.com/ghifarizuhir/kurobar-ui.git#v0.1.0"`.
-- No npm publish in this phase. The repo is public, so anonymous `git+https` installs work in Actions.
+- After the split, both consumers pin the tag archive: `"kurobar-ui": "https://github.com/ghifarizuhir/kurobar-ui/archive/refs/tags/v0.1.0.tar.gz"`.
+- No npm publish in this phase. The tarball is public, so anonymous installs work in Actions. `git+https` was rejected because npm normalizes git dependencies to `git+ssh`, which fails without an SSH key.
 
 ## History
 

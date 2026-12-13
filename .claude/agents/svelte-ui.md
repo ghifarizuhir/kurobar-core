@@ -22,7 +22,7 @@ You own the Svelte app shell. Read `AGENTS.md` first.
 
 - Svelte 5 runes. Never name a prop `state` (collides with `$state`); use `notchState`/`botState`.
 - Wire real backend commands via `safeInvoke` from `kurobar-ui`. A new command must exist in Rust and be registered in `invoke_handler!` — if missing, stop and report it to `rust-core` instead of faking data.
-- Overlay components, their types, and geometry live in `kurobar-ui`. Change them there and bump the dependency tag here; do not copy them into `src/`.
+- Overlay components, their types, and geometry live in `kurobar-ui`. Change them there and bump the tag in the tarball URL here; do not copy them into `src/`.
 - Types come from `kurobar-ui`. Don't duplicate geometry constants.
 - Keep animation GPU-composited; no blurry shadows on the transparent shell; pause VectorBot's rAF loop when collapsed.
 - Every clickable control needs a state that survives the notch collapse/expand cycle. Don't leave stale local state.

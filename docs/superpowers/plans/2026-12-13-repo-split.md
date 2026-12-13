@@ -4,16 +4,18 @@
 
 **Goal:** Split the single `ghifarizuhir/kurobar` repository into `kurobar-core` (Tauri app), `kurobar-landing` (static site), and `kurobar-ui` (shared Svelte overlay package), preserving history and behavior.
 
-**Architecture:** First do the whole extraction in one integration worktree: move every overlay component plus `core/{types,tauri,perf,spring}`, icons, and CSS variables into `ui/`, and point `app/` and `landing/` at it through a `file:../ui` dependency. Verify all three packages together. Then derive three clean repositories from that branch with `git filter-repo` / `git subtree split`, switch the consumers to a pinned `git+https` dependency, rewrite each repo's docs, and archive the old repo.
+**Architecture:** First do the whole extraction in one integration worktree: move every overlay component plus `core/{types,tauri,perf,spring}`, icons, and CSS variables into `ui/`, and point `app/` and `landing/` at it through a `file:../ui` dependency. Verify all three packages together. Then derive three clean repositories from that branch with `git filter-repo` / `git subtree split`, switch the consumers to a pinned GitHub tag tarball, rewrite each repo's docs, and archive the old repo.
 
 **Tech Stack:** Git (`filter-repo`, `subtree`), Vite 6, Svelte 5, TypeScript, Vitest, Tauri v2, GitHub CLI, GitHub Pages.
 
 **Spec:** `docs/superpowers/specs/2026-12-13-repo-split-design.md`
 
+> **Post-execution note (2026-12-13):** The dependency is installed from the GitHub tag tarball, not `git+https`, because npm normalizes git dependencies to `git+ssh`, which fails on clean CI runners without SSH keys. Treat every `git+https://github.com/ghifarizuhir/kurobar-ui.git#v0.1.0` below as `https://github.com/ghifarizuhir/kurobar-ui/archive/refs/tags/v0.1.0.tar.gz`; the spec's Distribution section is authoritative.
+
 ## Global Constraints
 
 - Three public repositories under `ghifarizuhir`: `kurobar-core`, `kurobar-landing`, `kurobar-ui`.
-- `kurobar-ui` ships source, has no build step, and is consumed as `git+https://github.com/ghifarizuhir/kurobar-ui.git#v0.1.0` after the split.
+- `kurobar-ui` ships source, has no build step, and is consumed as `https://github.com/ghifarizuhir/kurobar-ui/archive/refs/tags/v0.1.0.tar.gz` after the split.
 - No root npm workspace and no shared lockfile. Each repo has its own `package-lock.json`.
 - Overlay behavior is unchanged: fixed `560×284` window, `NOTCH_GEOMETRY`, `HOVER_OPEN_MS=140`, `MINI_HOVER_OPEN_MS=480`, `EXIT_GRACE_MS=300`, focus discipline, click-through masking.
 - The landing keeps using the real app components, not a copy.
@@ -264,7 +266,7 @@ Shared Svelte 5 overlay UI for [KuroBar](https://github.com/ghifarizuhir/kurobar
 ## Install
 
 ```bash
-npm install git+https://github.com/ghifarizuhir/kurobar-ui.git#v0.1.0
+npm install https://github.com/ghifarizuhir/kurobar-ui/archive/refs/tags/v0.1.0.tar.gz
 ```
 
 ## Use
@@ -838,7 +840,7 @@ Expected root: `src/`, `src-tauri/`, `notch-mvp/`, `assets/`, `docs/`, `README.m
   },
   "dependencies": {
     "@tauri-apps/api": "^2.2.0",
-    "kurobar-ui": "git+https://github.com/ghifarizuhir/kurobar-ui.git#v0.1.0"
+    "kurobar-ui": "https://github.com/ghifarizuhir/kurobar-ui/archive/refs/tags/v0.1.0.tar.gz"
   },
   "devDependencies": {
     "@sveltejs/vite-plugin-svelte": "^5.0.0",
@@ -986,7 +988,7 @@ Expected root: `src/`, `public/`, `index.html`, `package.json`, `vite.config.ts`
 `package.json` dependency:
 
 ```json
-"kurobar-ui": "git+https://github.com/ghifarizuhir/kurobar-ui.git#v0.1.0"
+"kurobar-ui": "https://github.com/ghifarizuhir/kurobar-ui/archive/refs/tags/v0.1.0.tar.gz"
 ```
 
 Run: `npm install`
@@ -1042,7 +1044,7 @@ Output is `dist/`. Production builds must set `VITE_SITE_URL` so canonical and O
 When `kurobar-ui` changes:
 
 ```bash
-npm install git+https://github.com/ghifarizuhir/kurobar-ui.git#<new-tag>
+npm install https://github.com/ghifarizuhir/kurobar-ui/archive/refs/tags/<new-tag>.tar.gz
 npm run check && npm test && npm run build
 ```
 
