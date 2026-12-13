@@ -49,7 +49,7 @@ Top MCP Servers:
 ## Get Started
 
 1. Clone `kurobar-core` and run `npm install`.
-2. Run the baseline: `npm run check` and `cargo test --manifest-path src-tauri/Cargo.toml --offline`.
+2. Run the baseline: `npm run check` and `cargo test --manifest-path src-tauri/Cargo.toml --offline`, plus `cargo test --manifest-path ../kurobar-sync/Cargo.toml --workspace --offline`.
 3. Add the ReUI MCP server (see Setup Checklist) and run `/mcp` to sign in.
 4. Read `AGENTS.md` end to end, then skim `notch-mvp/PRODUCT.md` for the product direction.
 5. Pick one starter task below and open it with Claude.

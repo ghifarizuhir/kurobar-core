@@ -16,6 +16,7 @@ This repository is the application core. The marketing site lives in [kurobar-la
 - **Media Control & Cover-Art Wash:** MPRIS2 (`gdbus` on Linux) and WinRT SMTC (on Windows) with adaptive cover-art backdrop wash when expanded on the Media tab.
 - **AI Usage Monitor:** Real-time OpenRouter `/api/v1/key` usage and local CLI session quotas (`Claude`, `Codex`, `Gemini`) with configurable threshold alerts.
 - **Live OS Peeks:** Instant transient pills for Volume/Mute, Caps Lock, Battery charging/low, and Bluetooth devices, plus collapsible **Mini Mode** (`96×6px`) with global cursor eye-tracking on the Idle mascot.
+- **Devices & Sync:** Encrypted notes/reminders sync through a self-hosted relay, with QR pairing, SAS approval, device revoke, and a local outbox that survives offline periods.
 
 ## Project Structure
 
@@ -49,6 +50,22 @@ npm install
 npm run tauri dev
 ```
 
+### Two desktop instances
+
+Use separate SQLite databases and Vite ports when testing sync or migrations:
+
+```bash
+# instance A (default port 1420)
+KUROBAR_DATA_DIR=/tmp/kurobar-a npm run tauri dev
+
+# instance B (port 1422)
+KUROBAR_DATA_DIR=/tmp/kurobar-b KUROBAR_VITE_PORT=1422 \
+  npm run tauri dev -- --config '{"build":{"devUrl":"http://localhost:1422"}}'
+```
+
+On PowerShell, set `$env:KUROBAR_DATA_DIR` and `$env:KUROBAR_VITE_PORT` before the command.
+The data-dir override applies to SQLite, config, voice, and AI-usage files.
+
 ### Checks & Tests
 
 ```bash
@@ -57,7 +74,26 @@ npm run check && npm run build
 
 # Rust backend unit tests
 cargo test --manifest-path src-tauri/Cargo.toml --offline
+cargo test --manifest-path ../kurobar-sync/Cargo.toml --workspace --offline
 ```
+
+### Devices & Sync
+
+The desktop sync loop polls the relay every 3 seconds, flushes the local
+`sync_outbox`, and applies remote ops by HLC. Pairing is available in
+**Hub → Devices & Sync**.
+
+Start the relay first (see `kurobar-relay/README.md`), then open the Hub and
+create a space or join with a pairing URI. The default dev relay is
+`http://127.0.0.1:8787`.
+
+Sync stores keys in `sync.json` (0600) inside the app-data directory. Use
+`KUROBAR_DATA_DIR` to isolate instances.
+
+Sync uses the shared `../kurobar-sync` crates: `kurobar-protocol` for wire types
+and crypto, `kurobar-store` for SQLite/outbox. The desktop sync client still
+lives in `src-tauri/src/sync`; it can move to `kurobar-sync` when the mobile
+client needs it.
 
 ### Shared UI changes
 

@@ -1,0 +1,2 @@
+tables: [('spike_notes',), ('sqlite_sequence',)]
+notes: [(1, 'smoke test')]

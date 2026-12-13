@@ -1,0 +1,38 @@
+Iteration 4 — mobile shell runtime evidence
+
+Environment: Android API 30 emulator (720x1280, wm density 320), debug APK.
+App: app.kurobar.mobile, SQLite from shared kurobar-store.
+
+Home
+- Rendered: "Today", local-first, 0 notes, 0 reminders.
+- Quick capture "20m stretch" -> Reminder · 17:26; Next reminder "stretch · in 20m";
+  1 reminder scheduled.
+- Text "mobile note" -> "Saved as a note"; Notes shows 1 saved note.
+
+Reminders
+- Reminders page: "1 active · 1 scheduled".
+- Snooze 10m -> "05:18 PM · in 10m".
+- Dismiss -> "0 active · 0 scheduled" and empty state.
+
+Notes
+- Notes page: "1 saved on this device", "mobile note".
+- Edit -> "mobile note edited" persisted after reload.
+- Force-stop + relaunch -> 1 note, 1 reminder still present before dismiss.
+
+Notifications
+- Settings test notification scheduled for +10s.
+- Press Home + `adb shell am kill app.kurobar.mobile`; after 14s:
+  dumpsys notification contains android.title=String (KuroBar test)
+  and android.text=String (Local notification fired after 10 seconds.)
+- Screenshot: mobile4-notification.png.
+
+Artifact
+- APK: src-tauri/gen/android/app/build/outputs/apk/universal/debug/app-universal-debug.apk
+- Size: ~265 MB debug (x86_64)
+- Build: npx tauri android build --debug --apk --target x86_64 --ci
+
+Known gaps
+- No desktop pairing or relay sync yet (Iteration 5).
+- Android 13+ runtime permission path not exercised on this API 30 emulator.
+- Theme/navigation-bar color change was built after the screenshot; runtime
+  verification was blocked by the emulator being killed under memory pressure.

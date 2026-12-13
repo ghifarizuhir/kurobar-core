@@ -13,6 +13,7 @@ npm run tauri dev                   # Vite :1420 + Tauri overlay
 
 # Rust backend
 cargo test --manifest-path src-tauri/Cargo.toml --offline
+cargo test --manifest-path ../kurobar-sync/Cargo.toml --workspace --offline
 ```
 
 - The app's Vite/Tauri dev server is `:1420` and `strictPort`.
@@ -22,7 +23,8 @@ cargo test --manifest-path src-tauri/Cargo.toml --offline
 
 - `src/main.ts` mounts `App.svelte`; app state and transitions live in `src/App.svelte`.
 - `src-tauri/src/lib.rs` registers every Tauri command in `invoke_handler!`; a new command must be added there or `invoke()` rejects.
-- Backend modules: `window/` (overlay + input region), `platform/` (`PlatformProvider`, Linux vs Windows), `storage/` (SQLite), `voice/`, `ai_usage/`, `config/`.
+- Backend modules: `window/` (overlay + input region), `platform/` (`PlatformProvider`, Linux vs Windows), `storage/` (Tauri commands over `kurobar-store`), `sync/` (relay client, pairing, outbox loop, HLC apply), `voice/`, `ai_usage/`, `config/`.
+- Rust crates: `../kurobar-sync/crates/protocol` (wire types/crypto) and `../kurobar-sync/crates/store` (SQLite schema, migrations, outbox). Core consumes them via path dependencies.
 - OS behavior is split by `#[cfg]`: `platform/linux.rs` shells out to `gdbus`, `wpctl`, `pw-record`, `ffplay`; `platform/windows.rs` uses the `windows` crate (SMTC, WASAPI, Win32). Keep both in sync when adding OS behavior.
 - `src/App.svelte`, `src/main.ts`, `src/hub/`, and `src/styles/base.css` are the frontend that stays here.
 - `src/components/**`, `src/core/{types,tauri,perf,spring}.ts`, `src/assets/icons/**`, and overlay tokens now live in `kurobar-ui`. Change them there, tag a release, then bump the tag in the tarball URL in `package.json` (see README).

@@ -1,0 +1,24 @@
+# KuroBar Mobile Sync
+
+Dokumen perjalanan mobile + relay.
+
+- [analysis.md](analysis.md) — analisis arsitektur, protokol, keamanan, dan
+  roadmap 9 iterasi.
+- [iteration-0-report.md](iteration-0-report.md) — hasil spike: relay echo,
+  APK Android, SQLite, notifikasi lokal, pairing manual, dan relay echo mobile.
+- [iteration-1-report.md](iteration-1-report.md) — local-first data model:
+  `kurobar-store`, UUID/HLC, outbox transaksional, migrasi, dua instance desktop.
+- [iteration-2-report.md](iteration-2-report.md) — relay v1: Postgres, Ed25519,
+  pairing, op log, WebSocket, CLI dua device, offline/restart.
+- [iteration-3-report.md](iteration-3-report.md) — desktop sync runtime:
+  outbox pump, apply HLC, Devices & Sync UI, draft pairing/join, `sync-smoke`.
+- [iteration-4-report.md](iteration-4-report.md) — shared `kurobar-sync`,
+  mobile shell, local store, notification scheduling, APK runtime tests.
+- [evidence/](evidence/) — screenshot dan log verifikasi.
+
+Repo implementasi:
+
+- `kurobar-relay` — relay axum + crate protocol + dokumentasi v1.
+- `kurobar-mobile` — aplikasi Tauri v2 Android (shell lokal + notifikasi).
+- `kurobar-core` — desktop Tauri + sync runtime + Devices & Sync UI.
+- `kurobar-sync` — shared `kurobar-protocol` + `kurobar-store`.
