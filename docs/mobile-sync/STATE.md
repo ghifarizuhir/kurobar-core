@@ -237,10 +237,9 @@ Mulai Iterasi 7 dengan membaca dokumen ini dan `iteration-6-report.md`.
 
 ## 9. Commit Iterasi 6
 
-Diisi setelah commit:
-
-- `kurobar-sync`: —
-- `kurobar-relay`: —
-- `kurobar-core`: —
-- `kurobar-mobile`: —
-- `angernotch`: —
+- `kurobar-sync` `3d0de32` — presence crypto + client methods.
+- `kurobar-relay` `5f64745` — status/commands endpoints + migration 0002.
+- `kurobar-core` `7403b7d` — presence loop, command poller, harness.
+- `kurobar-core` `cf6b279` — report, evidence, handoff.
+- `kurobar-mobile` `28d3eb6` — Live from Desktop card + remote controls.
+- `angernotch` `342c459` — salinan laporan/evidence.
