@@ -13,7 +13,8 @@ notifikasi Android 13+, recovery UX.
 |---|---|
 | `ConfigProtector` di `kurobar-client` | ✅ |
 | `sync.json` sealed + migrasi plaintext | ✅ |
-| Desktop OS keyring (Secret Service/Credential Manager) | ✅ |
+| Desktop OS keyring (Secret Service) | ✅ (Linux) |
+| Windows Credential Manager | ⚠️ belum diuji |
 | Fallback key file 0600 bila keyring tidak ada | ✅ |
 | Android Keystore AES-256-GCM | ✅ |
 | WorkManager sync periodik 15 menit | ✅ |

@@ -186,6 +186,8 @@ Iterasi 7b E2E:
 - Periodic work minimum 15 menit; Doze bisa menunda.
 - API 35 dipakai untuk permission + foreground/Keystore; worker end-to-end
   diverifikasi di API 30.
+- Keyring desktop baru diuji di Linux/gnome-keyring; Credential Manager Windows
+  belum diuji.
 - APK masih debug (~293 MB).
 
 ---
