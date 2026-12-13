@@ -50,6 +50,7 @@
   let sliderDragging = $state(false);
   let reminders = $state<ReminderItem[]>([]);
   let dueBanner = $state<ReminderItem | null>(null);
+  let dueQueue = $state<ReminderItem[]>([]);
   let aiTools = $state<AiToolQuota[]>([]);
   let theme = $state<"classic" | "instrument">("classic");
   let aiQuotaAlerts = $state(true);
@@ -218,6 +219,10 @@
         collapseTimer = null;
       }
       isCollapsing = false;
+      if (dueBanner) {
+        dueQueue = [dueBanner, ...dueQueue];
+        dueBanner = null;
+      }
       if (notchState === "media") {
         activeTool = "media";
       }
@@ -232,10 +237,12 @@
         collapseTimer = null;
         isCollapsing = false;
         notchState = target;
+        showNextDue();
       }, 90);
       return;
     }
     notchState = target;
+    showNextDue();
   }
 
   function restingState(): NotchState {
@@ -260,22 +267,43 @@
   function scheduleTransientReset(ms: number) {
     if (transientTimer) clearTimeout(transientTimer);
     transientTimer = setTimeout(() => {
-      if (notchState === "volume" || notchState === "peek" || notchState === "task") {
-        dueBanner = null;
+      if (notchState === "volume" || notchState === "peek") {
         peekData = null;
         notchState = restingState();
       }
     }, ms);
   }
 
-  function showTaskBanner(item: ReminderItem) {
+  function presentDue(item: ReminderItem) {
+    if (transientTimer) {
+      clearTimeout(transientTimer);
+      transientTimer = null;
+    }
+    peekData = null;
     dueBanner = item;
     notchState = "task";
-    scheduleTransientReset(5000);
+  }
+
+  function enqueueDue(item: ReminderItem) {
+    if (dueBanner?.id === item.id) return;
+    if (dueQueue.some((queued) => queued.id === item.id)) return;
+    if (!dueBanner && notchState !== "expanded" && !inputFocused) {
+      presentDue(item);
+      return;
+    }
+    dueQueue = [...dueQueue, item];
+  }
+
+  function showNextDue() {
+    if (dueBanner || inputFocused || notchState === "expanded") return;
+    const [next, ...rest] = dueQueue;
+    if (!next) return;
+    dueQueue = rest;
+    presentDue(next);
   }
 
   function handleOsPeek(ev: OsPeekPayload) {
-    if (notchState === "expanded") return;
+    if (notchState === "expanded" || notchState === "task") return;
     if (ev.kind === "volume") {
       os.volume = { percent: ev.percent, muted: ev.muted };
       notchState = "volume";
@@ -343,29 +371,35 @@
   }
 
   async function handleBannerOk() {
-    if (dueBanner) {
-      const id = dueBanner.id;
-      try {
-        await safeInvoke("dismiss_reminder", { id });
-      } catch {
-        // Ignore
-      }
-      reminders = reminders.filter((r) => r.id !== id);
+    if (!dueBanner) return;
+    const id = dueBanner.id;
+    try {
+      await safeInvoke("dismiss_reminder", { id });
+    } catch {
+      return;
     }
+    reminders = reminders.filter((r) => r.id !== id);
     dueBanner = null;
-    notchState = restingState();
+    showNextDue();
+    if (!dueBanner && notchState === "task") notchState = restingState();
   }
 
   async function handleBannerSnooze() {
-    if (dueBanner) {
-      try {
-        await safeInvoke("snooze_reminder", { id: dueBanner.id });
-      } catch {
-        // Ignore
-      }
+    if (!dueBanner) return;
+    try {
+      await safeInvoke("snooze_reminder", { id: dueBanner.id });
+    } catch {
+      return;
+    }
+    try {
+      const list = await safeInvoke<ReminderItem[]>("list_reminders");
+      if (list) reminders = list;
+    } catch {
+      // Keep the local list; the snooze already succeeded.
     }
     dueBanner = null;
-    notchState = restingState();
+    showNextDue();
+    if (!dueBanner && notchState === "task") notchState = restingState();
   }
 
   updateClock();
@@ -388,16 +422,27 @@
         aiQuotaAlerts = cfg.ai_quota_alerts;
       }
     } catch {
-      // Ignore
+      // Ignore; listeners still need to register below.
     }
-    unlistenDue = await safeListen<ReminderItem>("reminder-due", showTaskBanner);
+    try {
+      const list = await safeInvoke<ReminderItem[]>("list_reminders");
+      if (list) {
+        reminders = list;
+        for (const item of list) {
+          if (item.status === "due") enqueueDue(item);
+        }
+      }
+    } catch {
+      // Reminders are optional at startup; the due listener will still fire.
+    }
+    unlistenDue = await safeListen<ReminderItem>("reminder-due", enqueueDue);
     unlistenAi = await safeListen<AiToolQuota[]>("ai-usage-updated", (list) => {
       aiTools = list;
       if (!aiQuotaAlerts) return;
       for (const tool of list) {
         if (tool.used_percent >= 85 && !alertedQuotaIds.has(tool.id)) {
           alertedQuotaIds.add(tool.id);
-          if (notchState !== "expanded") {
+          if (notchState !== "expanded" && notchState !== "task") {
             peekData = {
               icon: "sparkles-ai",
               label: `${tool.name} Quota`,
@@ -488,6 +533,7 @@
           inputFocused = false;
           sliderDragging = false;
           notchState = restingState();
+          showNextDue();
         }}
         battery={os.battery}
         bluetooth={os.bluetooth}
