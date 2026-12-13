@@ -2026,6 +2026,7 @@ version = "0.1.0"
 dependencies = [
  "base64 0.22.1",
  "gtk",
+ "kurobar-client",
  "kurobar-protocol",
  "kurobar-store",
  "qrcode",
@@ -2038,6 +2039,18 @@ dependencies = [
  "tokio",
  "uuid",
  "windows 0.58.0",
+]
+
+[[package]]
+name = "kurobar-client"
+version = "0.1.0"
+dependencies = [
+ "kurobar-protocol",
+ "kurobar-store",
+ "reqwest 0.12.28",
+ "rusqlite",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]
