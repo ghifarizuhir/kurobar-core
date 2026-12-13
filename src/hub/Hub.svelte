@@ -2,6 +2,7 @@
   import { onMount } from "svelte";
   import { getCurrentWindow } from "@tauri-apps/api/window";
   import Icon, { type IconName } from "../components/Icon.svelte";
+  import appIcon from "../../src-tauri/icons/128x128.png";
   import type { HubPage } from "./types";
   import ConsolePage from "./ConsolePage.svelte";
   import NotesPage from "./NotesPage.svelte";
@@ -61,8 +62,8 @@
 <div class="hub-shell" class:maximized>
   <aside class="hub-sidebar">
     <div class="hub-brand">
+      <img class="hub-brand-icon" src={appIcon} alt="" width="28" height="28" />
       <div class="hub-brand-name">kurobar</div>
-      <div class="hub-brand-sub">Intent surface</div>
     </div>
 
     <div class="hub-nav-caption">Workspace</div>

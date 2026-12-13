@@ -57,19 +57,26 @@ button {
 }
 
 .hub-brand {
+  display: flex;
+  align-items: center;
+  gap: 8px;
   padding: 0 8px 16px;
+}
+
+.hub-brand-icon {
+  width: 28px;
+  height: 28px;
+  flex-shrink: 0;
+  display: block;
+  border-radius: 6.5px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  box-sizing: border-box;
 }
 
 .hub-brand-name {
   font-size: 15px;
   font-weight: 600;
   letter-spacing: -0.01em;
-}
-
-.hub-brand-sub {
-  margin-top: 2px;
-  font-size: 11px;
-  color: var(--hub-faint);
 }
 
 .hub-nav-caption {
