@@ -55,6 +55,31 @@ npm --prefix landing run build
 - Landing tests render via `svelte/server` in a Node environment (`landing/vitest.config.ts`); `onMount` and browser APIs do not execute in tests.
 - FigCraft is the visual source; exports live in `landing/src/assets/figcraft/` and `notch/`. When exporting the clean hero, hide the notch mount with `opacity: 0`, not `visible: false`, or auto-layout moves the Windows taskbar to the top.
 
+## Skill routing
+
+- `brainstorming` is reserved for **new features only** — new capability, new state, new command, or a behavior/scope change worth questioning. Skip it for bugfixes, refactors, and doc updates.
+- **Never use `brainstorming` for frontend or visual work**: landing pages, overlay UI, layout, typography, color, motion, or anything designed in FigCraft. Go straight to `impeccable` (shape/critique) or `frontend-design`, with FigCraft as the visual source of truth.
+- Bugs go through `systematic-debugging` first; implementation goes through `test-driven-development`.
+
+## Agent ownership
+
+Subagents live in `.claude/agents/`. Ownership is by code area, not by feature. The main session is the lead: it integrates diffs and commits; agents never commit.
+
+| Agent | Owns | Do not touch |
+|---|---|---|
+| `overlay-guard` | `src-tauri/src/window/`, `tauri.conf.json`, `capabilities/`, `NotchShell`/`IdlePill`/`ExpandedShell` | backend modules, Hub window |
+| `rust-core` | `src-tauri/src/{storage,platform,voice,ai_usage,config}`, command registration | `window/`, Svelte components |
+| `svelte-ui` | `app/src/App.svelte`, overlay panels, styles | `src-tauri/**`, Hub window |
+| `hub` | Hub `WebviewWindow`, `app/src/hub/**`, hub capabilities | notch overlay, backend modules |
+| `landing` | `landing/**` | `app/**`, `notch-mvp/**` |
+
+Rules:
+
+- Spawn an agent only for parallel independent work or context isolation (large reference reads). Inline small edits yourself.
+- Two agents can run in parallel only on disjoint areas. `App.svelte`, `tauri.conf.json`, and `lib.rs` are shared — serialize those.
+- `overlay-guard` doubles as cross-area reviewer for window, focus, DPI, and Linux/Windows parity.
+- Every agent must run its verify commands and quote real output before reporting done.
+
 ## Conventions
 
 - No CI, lint, or formatter is configured, so run `svelte-check` and the relevant tests/build yourself. Keep `svelte-check` at 0 errors/warnings.
