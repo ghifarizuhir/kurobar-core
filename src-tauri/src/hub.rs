@@ -12,7 +12,7 @@ pub fn open_hub(app: tauri::AppHandle) -> Result<(), String> {
         return Ok(());
     }
 
-    let _win = WebviewWindowBuilder::new(
+    let mut builder = WebviewWindowBuilder::new(
         &app,
         "hub",
         WebviewUrl::App("index.html?window=hub".into()),
@@ -25,9 +25,13 @@ pub fn open_hub(app: tauri::AppHandle) -> Result<(), String> {
     .decorations(false)
     .center()
     .transparent(false)
-    .visible(true)
-    .build()
-    .map_err(|e| e.to_string())?;
+    .visible(true);
+
+    if let Some(icon) = app.default_window_icon().cloned() {
+        builder = builder.icon(icon).map_err(|e| e.to_string())?;
+    }
+
+    let _win = builder.build().map_err(|e| e.to_string())?;
 
     Ok(())
 }
