@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount } from "svelte";
-  import { Icon } from "kurobar-ui";
+  import { Icon, safeListen } from "kurobar-ui";
   import type { HubReminderItem } from "./types";
   import {
     createReminder,
@@ -67,6 +67,13 @@
 
   onMount(() => {
     void load();
+    let unlisten: (() => void) | undefined;
+    void (async () => {
+      unlisten = await safeListen("sync-updated", () => {
+        void load();
+      });
+    })();
+    return () => unlisten?.();
   });
 
   async function add(event: SubmitEvent) {

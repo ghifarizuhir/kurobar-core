@@ -1,4 +1,4 @@
-export type HubPage = "console" | "notes" | "reminders" | "settings";
+export type HubPage = "console" | "notes" | "reminders" | "devices" | "settings";
 
 export interface HubNoteItem {
   id: number;
@@ -27,4 +27,63 @@ export interface ParsedReminderPreview {
   title: string;
   due_at: number;
   formatted_due: string;
+}
+
+export interface SyncStatusView {
+  paired: boolean;
+  connected: boolean;
+  space_id: string | null;
+  device_id: string | null;
+  device_name: string | null;
+  cursor: number;
+  pending_outbox: number;
+  last_sync_at: number | null;
+  error: string | null;
+}
+
+export interface PairingStartView {
+  pairing_id: string;
+  token: string;
+  uri: string;
+  qr_svg: string;
+  expires_at: string;
+}
+
+export interface PendingDeviceView {
+  device_id: string;
+  device_name: string;
+  platform: string;
+  ed25519_pub: string;
+  x25519_pub: string;
+}
+
+export interface PairingStatusView {
+  status: string;
+  expires_at: string;
+  pending_device: PendingDeviceView | null;
+  sas: string | null;
+}
+
+export interface JoinStartView {
+  space_id: string;
+  sas: string;
+  expires_at: string;
+}
+
+export interface DeviceView {
+  id: string;
+  name: string;
+  platform: string;
+  ed25519_pub: string;
+  x25519_pub: string;
+  created_at: string;
+  last_seen_at: string | null;
+  revoked_at: string | null;
+}
+
+export interface SyncReportView {
+  pushed: number;
+  pulled: number;
+  applied: number;
+  updated: string[];
 }

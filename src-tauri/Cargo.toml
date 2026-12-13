@@ -5,6 +5,9 @@ description = "Lightweight desktop overlay with 2.5D Voice AI Companion for Wind
 authors = ["kurobar"]
 edition = "2021"
 
+[workspace]
+resolver = "2"
+
 [lib]
 name = "kurobar_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
@@ -18,9 +21,12 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 tokio = { version = "1", features = ["full"] }
 rusqlite = { version = "0.32", features = ["bundled"] }
-chrono = { version = "0.4", features = ["serde"] }
+kurobar-store = { path = "../../kurobar-sync/crates/store" }
+kurobar-protocol = { path = "../../kurobar-sync/crates/protocol" }
+qrcode = { version = "0.14", features = ["svg"] }
 reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
 base64 = "0.22"
+uuid = { version = "1", features = ["v7", "v4", "serde"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 gtk = "0.19"

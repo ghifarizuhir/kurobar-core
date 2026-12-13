@@ -3,27 +3,43 @@ pub mod config;
 pub mod hub;
 pub mod platform;
 pub mod storage;
+pub mod sync;
 pub mod voice;
 pub mod window;
 
+use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use tauri::Manager;
+
+/// Resolve the writable app-data directory.
+///
+/// `KUROBAR_DATA_DIR` is a development/testing override so two desktop
+/// instances can run against separate SQLite databases on the same machine.
+fn resolve_data_dir(app: &tauri::AppHandle) -> PathBuf {
+    if let Some(dir) = std::env::var_os("KUROBAR_DATA_DIR") {
+        return PathBuf::from(dir);
+    }
+    app.path()
+        .app_data_dir()
+        .unwrap_or_else(|_| std::env::temp_dir().join("notch-mvp"))
+}
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
         .setup(|app| {
-            let app_data = app
-                .path()
-                .app_data_dir()
-                .unwrap_or_else(|_| std::env::temp_dir().join("notch-mvp"));
+            let app_data = resolve_data_dir(app.handle());
+            let _ = std::fs::create_dir_all(&app_data);
             let db_path = app_data.join("notch.db");
-            let conn = storage::init_connection(&db_path)
-                .expect("failed to initialize SQLite storage");
+            let conn =
+                storage::init_connection(&db_path).expect("failed to initialize SQLite storage");
             app.manage(storage::StorageState {
                 conn: Arc::new(Mutex::new(conn)),
             });
             storage::spawn_reminder_scheduler(app.handle().clone());
+
+            app.manage(sync::SyncState::new(app_data.clone()));
+            sync::spawn_sync_loop(app.handle().clone());
 
             app.manage(platform::PlatformState {
                 provider: platform::create_provider(),
@@ -61,6 +77,14 @@ pub fn run() {
             storage::add_reminder,
             storage::snooze_reminder,
             storage::dismiss_reminder,
+            sync::sync_status,
+            sync::sync_pair_start,
+            sync::sync_pair_status,
+            sync::sync_pair_approve,
+            sync::sync_join_start,
+            sync::sync_now,
+            sync::sync_devices,
+            sync::sync_revoke_device,
             platform::get_os_snapshot,
             platform::media_action,
             platform::set_volume,

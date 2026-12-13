@@ -7,6 +7,7 @@
   import ConsolePage from "./ConsolePage.svelte";
   import NotesPage from "./NotesPage.svelte";
   import RemindersPage from "./RemindersPage.svelte";
+  import DevicesPage from "./DevicesPage.svelte";
   import SettingsPage from "./SettingsPage.svelte";
 
   interface NavItem {
@@ -22,6 +23,7 @@
   ];
 
   const system: NavItem[] = [
+    { id: "devices", label: "Devices", icon: "sparkles-ai" },
     { id: "settings", label: "Settings", icon: "settings" },
   ];
 
@@ -33,6 +35,7 @@
     console: "Console",
     notes: "Notes",
     reminders: "Reminders",
+    devices: "Devices & Sync",
     settings: "Settings",
   };
 
@@ -132,6 +135,8 @@
           <NotesPage />
         {:else if active === "reminders"}
           <RemindersPage />
+        {:else if active === "devices"}
+          <DevicesPage />
         {:else}
           <SettingsPage />
         {/if}

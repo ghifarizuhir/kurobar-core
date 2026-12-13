@@ -1,9 +1,15 @@
 import { safeInvoke } from "kurobar-ui";
 import type {
+  DeviceView,
   HubNoteItem,
   HubReminderItem,
   HubSettingsView,
+  JoinStartView,
+  PairingStartView,
+  PairingStatusView,
   ParsedReminderPreview,
+  SyncReportView,
+  SyncStatusView,
 } from "./types";
 
 function requireBackend<T>(value: T | null, what: string): T {
@@ -87,6 +93,50 @@ export async function persistSettings(input: {
 
 export async function openHub(): Promise<void> {
   await safeInvoke("open_hub");
+}
+
+export async function fetchSyncStatus(): Promise<SyncStatusView> {
+  return requireBackend(await safeInvoke<SyncStatusView>("sync_status"), "Sync status");
+}
+
+export async function startPairing(relayUrl: string): Promise<PairingStartView> {
+  return requireBackend(
+    await safeInvoke<PairingStartView>("sync_pair_start", { relayUrl }),
+    "Pairing"
+  );
+}
+
+export async function fetchPairingStatus(
+  pairingId: string,
+  token: string
+): Promise<PairingStatusView> {
+  return requireBackend(
+    await safeInvoke<PairingStatusView>("sync_pair_status", { pairingId, token }),
+    "Pairing status"
+  );
+}
+
+export async function approvePairing(pairingId: string): Promise<void> {
+  await safeInvoke("sync_pair_approve", { pairingId });
+}
+
+export async function joinSpace(uri: string): Promise<JoinStartView> {
+  return requireBackend(
+    await safeInvoke<JoinStartView>("sync_join_start", { uri }),
+    "Join space"
+  );
+}
+
+export async function syncNow(): Promise<SyncReportView> {
+  return requireBackend(await safeInvoke<SyncReportView>("sync_now"), "Sync now");
+}
+
+export async function fetchDevices(): Promise<DeviceView[]> {
+  return requireBackend(await safeInvoke<DeviceView[]>("sync_devices"), "Devices");
+}
+
+export async function revokeDevice(deviceId: string): Promise<void> {
+  await safeInvoke("sync_revoke_device", { deviceId });
 }
 
 export function formatRelTime(ts: number): string {

@@ -653,8 +653,8 @@ pub async fn voice_submit_prompt(
         VoiceIntent::AddReminder(expr) => {
             let storage = app.state::<StorageState>();
             let res = {
-                let conn = storage.conn.lock().map_err(|e| e.to_string())?;
-                storage::add_reminder_db(&conn, &expr, storage::now_unix())
+                let mut conn = storage.conn.lock().map_err(|e| e.to_string())?;
+                storage::add_reminder_db(&mut conn, &expr, storage::now_unix())
             };
             match res {
                 Ok(item) => (
@@ -670,8 +670,8 @@ pub async fn voice_submit_prompt(
         VoiceIntent::SaveNote(text) => {
             let storage = app.state::<StorageState>();
             {
-                let conn = storage.conn.lock().map_err(|e| e.to_string())?;
-                storage::add_note_item_db(&conn, &text, storage::now_unix())?;
+                let mut conn = storage.conn.lock().map_err(|e| e.to_string())?;
+                storage::add_note_item_db(&mut conn, &text, storage::now_unix())?;
             }
             (
                 format!("Saved to your quick notes: {text}"),
@@ -823,8 +823,8 @@ async fn execute_agent_intent(
             }
             let storage = app.state::<StorageState>();
             let lock_res = storage.conn.lock();
-            if let Ok(conn) = lock_res {
-                match storage::add_reminder_db(&conn, arg_str, storage::now_unix()) {
+            if let Ok(mut conn) = lock_res {
+                match storage::add_reminder_db(&mut conn, arg_str, storage::now_unix()) {
                     Ok(item) => {
                         eprintln!(
                             "[PERF][VOICE] reminder_added id={} due={} title={}",
@@ -849,8 +849,8 @@ async fn execute_agent_intent(
             if !arg_str.is_empty() {
                 let storage = app.state::<StorageState>();
                 let lock_res = storage.conn.lock();
-                if let Ok(conn) = lock_res {
-                    if let Ok(item) = storage::add_note_item_db(&conn, arg_str, storage::now_unix()) {
+                if let Ok(mut conn) = lock_res {
+                    if let Ok(item) = storage::add_note_item_db(&mut conn, arg_str, storage::now_unix()) {
                         eprintln!("[PERF][VOICE] note_saved id={} len={}", item.id, item.content.len());
                         return (parsed.reply.clone(), "note_saved".to_string());
                     }
@@ -918,7 +918,7 @@ async fn execute_agent_intent(
                     .conn
                     .lock()
                     .ok()
-                    .and_then(|c| storage::list_reminders_db(&c).ok())
+                    .and_then(|c| storage::list_reminders_db(&c, storage::now_unix()).ok())
                     .unwrap_or_default();
                 if items.is_empty() {
                     parts.push(if is_id {

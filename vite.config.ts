@@ -2,6 +2,7 @@ import { defineConfig } from "vite";
 import { svelte } from "@sveltejs/vite-plugin-svelte";
 
 const host = process.env.TAURI_DEV_HOST;
+const port = Number(process.env.KUROBAR_VITE_PORT ?? 1420);
 
 export default defineConfig({
   plugins: [svelte()],
@@ -10,14 +11,14 @@ export default defineConfig({
     exclude: ["kurobar-ui"]
   },
   server: {
-    port: 1420,
+    port,
     strictPort: true,
     host: host || false,
     hmr: host
       ? {
           protocol: "ws",
           host,
-          port: 1421,
+          port: port + 1,
         }
       : undefined,
     watch: {

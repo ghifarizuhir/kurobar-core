@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount } from "svelte";
-  import { Icon } from "kurobar-ui";
+  import { Icon, safeListen } from "kurobar-ui";
   import type { HubPage } from "./types";
   import {
     createNote,
@@ -93,6 +93,13 @@
 
   onMount(() => {
     void loadRecent();
+    let unlisten: (() => void) | undefined;
+    void (async () => {
+      unlisten = await safeListen("sync-updated", () => {
+        void loadRecent();
+      });
+    })();
+    return () => unlisten?.();
   });
 
   async function submit(event?: SubmitEvent) {

@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount } from "svelte";
-  import { Icon } from "kurobar-ui";
+  import { Icon, safeListen } from "kurobar-ui";
   import type { HubNoteItem } from "./types";
   import { createNote, fetchNotes, formatRelTime, removeNote, renameNote } from "./api";
 
@@ -47,6 +47,13 @@
 
   onMount(() => {
     void load();
+    let unlisten: (() => void) | undefined;
+    void (async () => {
+      unlisten = await safeListen("sync-updated", () => {
+        if (!editing && !composing) void load();
+      });
+    })();
+    return () => unlisten?.();
   });
 
   function select(note: HubNoteItem) {
