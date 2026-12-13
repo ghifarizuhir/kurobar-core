@@ -244,9 +244,12 @@ Mulai Iterasi 7 dengan membaca dokumen ini dan `iteration-6-report.md`.
 - `kurobar-mobile` `28d3eb6` — Live from Desktop card + remote controls.
 - `angernotch` `342c459` — salinan laporan/evidence.
 
-Commit Iterasi 7a diisi setelah commit:
-- `kurobar-sync`: —
-- `kurobar-relay`: —
-- `kurobar-core`: —
-- `kurobar-mobile`: —
-- `angernotch`: —
+Commit Iterasi 7a:
+
+- `kurobar-sync` `45b4161` — epoch key history, rotation, refresh.
+- `kurobar-relay` `1cdb230` — POST /keys, pairing epoch, revoke cleanup,
+  rate limit.
+- `kurobar-core` `c31d1eb` — rotate on revoke, epoch-aware sync/presence.
+- `kurobar-core` `14612a7` — laporan, evidence, handoff.
+- `kurobar-mobile` `33e3e93` — refresh keys, rotate on revoke.
+- `angernotch` `f0c48af` — salinan docs/evidence.
