@@ -168,8 +168,8 @@ async fn post_openrouter(api_key: &str, body: serde_json::Value) -> Result<Strin
     let resp = client
         .post(OPENROUTER_API_URL)
         .header("Authorization", format!("Bearer {api_key}"))
-        .header("HTTP-Referer", "https://github.com/angernotch/notch-mvp")
-        .header("X-Title", "Notch MVP")
+        .header("HTTP-Referer", "https://github.com/ghifarizuhir/kurobar-core")
+        .header("X-Title", "KuroBar")
         .json(&body)
         .send()
         .await
