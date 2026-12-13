@@ -91,9 +91,9 @@ Sync stores keys in `sync.json` (0600) inside the app-data directory. Use
 `KUROBAR_DATA_DIR` to isolate instances.
 
 Sync uses the shared `../kurobar-sync` crates: `kurobar-protocol` for wire types
-and crypto, `kurobar-store` for SQLite/outbox. The desktop sync client still
-lives in `src-tauri/src/sync`; it can move to `kurobar-sync` when the mobile
-client needs it.
+and crypto, `kurobar-store` for SQLite/outbox, and `kurobar-client` for the
+relay client, sync engine, and pairing. `src-tauri/src/sync` is a thin Tauri
+adapter; the same client runs in the Android app.
 
 ### Shared UI changes
 

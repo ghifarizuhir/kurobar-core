@@ -1,0 +1,66 @@
+Iteration 5 — mobile pairing/sync runtime evidence
+
+Environment
+- Android API 30 AOSP x86_64 AVD (`kurobar_aosp`), 720x1280, density 320.
+- Debug APK: app.kurobar.mobile (x86_64, ~288 MB).
+- Relay: kurobar-relay on http://192.168.1.11:8787 with PostgreSQL 16.
+- Desktop host: `kurobar-core` `sync-host` harness using the shared client.
+
+Pairing
+- Host: `sync-host --pair` printed PAIRING_URI and then
+  PENDING=dev_...|Android SDK built for x86_64|android.
+- Mobile: Settings -> paste pairing link -> Pair this phone.
+- SAS 616177 matched on both sides; host auto-approved; mobile saved sync.json.
+- The revoked device from the earlier run could not join with its old id, so the
+  client rotated the local device id once and retried. New id
+  dev_01a26f37-a9c6-7196-aed9-fc835b1900e9.
+
+Two-way sync
+- Phone note created before pairing ("pre-pair note") was pushed on first sync
+  and appeared in the host DB.
+- Host note "desktop to phone" appeared on mobile Home within ~3 s.
+- Phone note "phone to desktop" appeared in the host notes list.
+
+Offline
+- Relay stopped. Phone saved "offline note"; Home badge changed to
+  "mobile · paired" and the sync card to "Paired · offline · 1 queued".
+- Relay restarted. Host sync pulled "offline note"; phone returned to
+  "Synced with desktop · 0 queued".
+
+Restart
+- `adb shell am force-stop` + relaunch. Config survived; sync resumed and
+  pulled "after restart". 5 notes, 0 queued, last sync "now".
+
+Reminders and notifications
+- Host reminder "20m sync reminder" pulled; Reminders page showed
+  "1 active · 1 scheduled" with "07:04 PM · in 19m".
+- `dumpsys alarm` showed an RTC_WAKEUP
+  `.*:app.tauri.notification.TimedNotificationPublisher` alarm at 19:04:20.
+- Host reminder "30m live reminder" appeared while the Reminders page was open
+  ("2 active · 2 scheduled") without navigation.
+- Phone dismiss -> host sync applied `updated=reminder`; only "live reminder"
+  stayed active.
+- Synced "1m fire reminder": pressed Home, `adb shell am kill`, notification
+  fired at 18:47. `dumpsys notification --noredact`:
+  android.title=String (KuroBar reminder), android.text=String (fire reminder).
+
+Revoke and re-pair
+- Host revoked the phone. Mobile Settings showed
+  "Sync: relay error 403 Forbidden: device is revoked" and the device refresh
+  failed with the same error.
+- Unpair showed "Unpaired. Local data is still here."; local notes stayed.
+- Re-pairing succeeded with a rotated device id (see Pairing above).
+
+Screenshots
+- iteration5-settings.png        unpaired Settings with pairing form
+- iteration5-paired.png          paired: devices, cursor, relay
+- iteration5-home-synced.png     Home with desktop note and sync card
+- iteration5-offline.png         offline queue ("1 queued")
+- iteration5-restart.png         after force-stop, "after restart" note
+- iteration5-reminders-live.png  live remote reminders, 2 scheduled
+- iteration5-notification.png    notification shade after `am kill`
+- iteration5-revoked.png         revoked device error in Settings
+
+Artifacts
+- APK: kurobar-mobile/src-tauri/gen/android/app/build/outputs/apk/universal/debug/app-universal-debug.apk
+- Host harness: kurobar-core/src-tauri/src/bin/sync-host.rs

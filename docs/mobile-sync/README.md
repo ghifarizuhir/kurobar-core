@@ -14,11 +14,14 @@ Dokumen perjalanan mobile + relay.
   outbox pump, apply HLC, Devices & Sync UI, draft pairing/join, `sync-smoke`.
 - [iteration-4-report.md](iteration-4-report.md) — shared `kurobar-sync`,
   mobile shell, local store, notification scheduling, APK runtime tests.
+- [iteration-5-report.md](iteration-5-report.md) — shared `kurobar-client`,
+  mobile pairing via link + SAS, encrypted sync, devices/revoke, synced
+  notifications, desktop ↔ phone e2e.
 - [evidence/](evidence/) — screenshot dan log verifikasi.
 
 Repo implementasi:
 
 - `kurobar-relay` — relay axum + crate protocol + dokumentasi v1.
-- `kurobar-mobile` — aplikasi Tauri v2 Android (shell lokal + notifikasi).
+- `kurobar-mobile` — aplikasi Tauri v2 Android (shell + pairing + sync).
 - `kurobar-core` — desktop Tauri + sync runtime + Devices & Sync UI.
-- `kurobar-sync` — shared `kurobar-protocol` + `kurobar-store`.
+- `kurobar-sync` — shared `kurobar-protocol`, `kurobar-store`, `kurobar-client`.
