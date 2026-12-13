@@ -21,3 +21,9 @@ app/src-tauri/gen/
 *.log
 .DS_Store
 Thumbs.db
+
+# Local agent, skill, and review tooling
+/.agents/
+/.claude/settings.local.json
+/.impeccable/
+/skills-lock.json
