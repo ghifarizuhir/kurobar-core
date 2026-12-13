@@ -287,6 +287,6 @@ Commit Iterasi 7b:
 
 - `kurobar-sync` `5dcf0a1` — `ConfigProtector`, sealed config, migrasi.
 - `kurobar-core` `a2acc4f` — OS keyring desktop, status protection, Hub UI.
-- `kurobar-mobile` `675fb29` — Android Keystore, WorkManager, recovery UX.
+- `kurobar-mobile` `757aad0` — Android Keystore, WorkManager, recovery UX.
 - `kurobar-core` `5d9735e` — laporan, evidence, handoff.
 - `angernotch` — salinan docs/evidence (diisi setelah commit).
