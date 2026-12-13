@@ -92,8 +92,12 @@ Sync stores keys in `sync.json` (0600) inside the app-data directory. Use
 
 Sync uses the shared `../kurobar-sync` crates: `kurobar-protocol` for wire types
 and crypto, `kurobar-store` for SQLite/outbox, and `kurobar-client` for the
-relay client, sync engine, and pairing. `src-tauri/src/sync` is a thin Tauri
-adapter; the same client runs in the Android app.
+relay client, sync engine, pairing, and encrypted presence. `src-tauri/src/sync`
+is a thin Tauri adapter; the same client runs in the Android app.
+
+While paired, the desktop publishes an encrypted notch snapshot (now playing +
+volume) every 2 seconds and applies media/volume commands from paired phones.
+The phone shows it in **Live from Desktop** on Home.
 
 ### Shared UI changes
 

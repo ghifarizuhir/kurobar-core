@@ -17,11 +17,13 @@ Dokumen perjalanan mobile + relay.
 - [iteration-5-report.md](iteration-5-report.md) — shared `kurobar-client`,
   mobile pairing via link + SAS, encrypted sync, devices/revoke, synced
   notifications, desktop ↔ phone e2e.
+- [iteration-6-report.md](iteration-6-report.md) — encrypted presence, live
+  notch card, remote media/volume, harness and real-desktop e2e.
 - [evidence/](evidence/) — screenshot dan log verifikasi.
 
 Repo implementasi:
 
 - `kurobar-relay` — relay axum + crate protocol + dokumentasi v1.
-- `kurobar-mobile` — aplikasi Tauri v2 Android (shell + pairing + sync).
+- `kurobar-mobile` — aplikasi Tauri v2 Android (shell + pairing + sync + live notch).
 - `kurobar-core` — desktop Tauri + sync runtime + Devices & Sync UI.
 - `kurobar-sync` — shared `kurobar-protocol`, `kurobar-store`, `kurobar-client`.

@@ -1,0 +1,60 @@
+Iteration 6 — live notch status + remote media/volume evidence
+
+Environment
+- Android API 30 AOSP x86_64 AVD (`kurobar_aosp`), 720x1280, density 320.
+- Debug APK with the Live from Desktop card.
+- Relay: kurobar-relay 0.0.0.0:8787 + PostgreSQL 16 migration 0002.
+- Desktop A: `sync-host --presence` harness (fake media).
+- Desktop B: the real `kurobar` Tauri binary with a Python MPRIS stub
+  (`org.mpris.MediaPlayer2.harness`) and the real PipeWire volume.
+
+Harness pass
+- Harness published "Night Drive" / "Kuro" 3:30, volume 64%, playing.
+- Phone Home showed "LIVE FROM DESKTOP · desktop-host", title, artist,
+  progress 0:46 / 3:30 and the controls.
+- Phone pause: relay command `{"action":"play_pause"}` reached the harness,
+  STATE playing=false; phone switched to the play icon and stopped advancing.
+- Phone slider 24%: command `{"action":"set_volume","percent":24}`; harness
+  state volume=24; phone showed 24%.
+- Phone mute: command `toggle_mute`; harness state muted=true; phone showed
+  "muted" and the muted icon.
+- Presence harness killed: after ~12 s the card showed "stale", disabled
+  controls and "Commands may fail until the desktop is back.".
+- Harness restarted: card returned to "live" automatically; Next command
+  reached the harness (position reset to 0).
+
+Real desktop pass
+- The real `kurobar` binary ran with `KUROBAR_DATA_DIR=/tmp/opencode/iter6-desktop`
+  and the paired sync.json. The platform watcher read the Python MPRIS stub and
+  `wpctl` volume.
+- Phone showed "Harness Song" (later "Harness Song B" after Next), artist
+  "KuroBar Test", 3:00 duration, volume 24% muted (the real system state).
+- Phone play: desktop stub logged `PlayPause -> Playing`.
+- Phone volume 39%: `wpctl get-volume @DEFAULT_AUDIO_SINK@` returned
+  `Volume: 0.39 [MUTED]`.
+- Phone mute: the system became `Volume: 0.39` (unmuted).
+- After the heartbeat fix (5 s) the card stayed "live" and the slider showed
+  the real 39%.
+- System volume restored to 62% after the test.
+
+Relay rows (iteration6-commands.txt)
+- seq 1..4 harness commands (play_pause, set_volume 24, toggle_mute, next).
+- seq 5 play_pause from the phone to the real desktop.
+- seq 6 set_volume 39 from the phone to the real desktop.
+
+Command replay guard
+- A fresh desktop DB starts with command cursor 0. The first poll now ignores
+  commands older than 120 seconds (while still advancing the cursor) so an old
+  `play_pause` cannot toggle a new session.
+
+Screenshots
+- iteration6-harness-live.png     harness status, live card
+- iteration6-harness-paused.png   play after the pause command
+- iteration6-harness-volume.png   24% after the volume command
+- iteration6-harness-offline.png  stale/disabled after the harness stopped
+- iteration6-desktop-live.png     real desktop MPRIS status
+- iteration6-desktop-volume.png   real 39% volume + playing
+
+Logs
+- iteration6-mpris.txt            MPRIS calls (PlayPause, Next)
+- iteration6-commands.txt         remote_commands rows

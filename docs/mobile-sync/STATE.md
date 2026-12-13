@@ -1,7 +1,7 @@
 # Mobile Sync — Session State (handoff)
 
 **Tanggal:** 13 Desember 2026  
-**Status:** Iterasi 0–5 selesai. Sisa 3 iterasi: 6, 7, 8.  
+**Status:** Iterasi 0–6 selesai. Sisa 2 iterasi: 7 dan 8.  
 **Tujuan dokumen:** titik pulih setelah session compaction. Baca ini dulu sebelum
 melanjutkan; dokumen ini menggantikan ketergantungan pada riwayat chat.
 
@@ -17,11 +17,11 @@ melanjutkan; dokumen ini menggantikan ketergantungan pada riwayat chat.
 | 3 | ✅ | Desktop sync runtime + Devices & Sync UI + `sync-smoke` |
 | 4 | ✅ | `kurobar-sync` consolidation + mobile shell + notifikasi lokal |
 | 5 | ✅ | Shared `kurobar-client`, mobile pairing + sync dua arah, devices/revoke |
-| 6 | ⏳ | Live notch status + remote media/volume |
+| 6 | ✅ | Presence terenkripsi, live notch card, remote media/volume, E2E nyata |
 | 7 | ⏳ | Hardening: key rotation/epoch, key storage, background sync, recovery |
 | 8 | ⏳ | Release: signing, CI, crash reporting, onboarding, distribusi |
 
-Estimasi sisa: 4–6 minggu part-time. Jangan gabungkan 6 dengan 7.
+Estimasi sisa: 3–4 minggu part-time.
 
 ---
 
@@ -31,10 +31,10 @@ Semua repo bersaudara di `/home/ghifari`:
 
 | Repo | Isi |
 |---|---|
-| `kurobar-core` | Desktop Tauri, Hub, `src-tauri/src/sync/` (adapter), Devices & Sync UI |
-| `kurobar-relay` | Relay axum + CLI + Postgres migrations + protocol docs |
+| `kurobar-core` | Desktop Tauri, Hub, sync adapter, presence/command loop |
+| `kurobar-relay` | Relay axum + CLI + Postgres (ops, status, commands) |
 | `kurobar-sync` | Shared `kurobar-protocol` + `kurobar-store` + `kurobar-client` |
-| `kurobar-mobile` | Tauri Android: shell + pairing + sync |
+| `kurobar-mobile` | Tauri Android: shell, pairing/sync, Live from Desktop |
 | `kurobar-landing`, `kurobar-ui` | Marketing / shared UI (tidak berubah) |
 | `angernotch` | Monorepo arsip + salinan dokumen/evidence |
 
@@ -44,12 +44,12 @@ memakai `../kurobar-sync/crates/...`. Jangan hapus/rename folder `kurobar-sync`.
 Commit Iterasi 5 (13 Desember 2026):
 
 - `kurobar-sync` `b9238c9` — shared client/engine/pairing.
-- `kurobar-core` `ee3523c` — adapter + `sync-host`.
-- `kurobar-core` `7e17e52` — laporan, evidence, handoff.
-- `kurobar-mobile` `182ced7` — pairing, sync, devices UI.
-- `kurobar-mobile` `7027460` — catatan emulator AOSP.
-- `angernotch` `8a27c2c` — salinan laporan/evidence.
+- `kurobar-core` `ee3523c` + `7e17e52` + `c87d55b`.
+- `kurobar-mobile` `182ced7` + `7027460`.
+- `angernotch` `8a27c2c` + `b008696`.
 - `kurobar-relay` tidak berubah (`ffabba8`).
+
+Commit Iterasi 6 dicatat di bagian akhir file ini setelah commit.
 
 ---
 
@@ -57,51 +57,50 @@ Commit Iterasi 5 (13 Desember 2026):
 
 ```text
 Desktop:
-  Hub UI (Devices & Sync)
+  Hub UI + notch
     ↕ Tauri commands/events
   sync adapter → kurobar-client SyncEngine → RelayClient → HTTP /ops
+  presence loop → seal status → PUT /status; GET /commands → PlatformProvider
     ↕
-  kurobar-store SQLite + outbox
+  kurobar-store SQLite + outbox + remote_command_cursor
 
 Relay:
   axum + Postgres
-  auth Ed25519, pairing token, wrapped space key
-  ops ciphertext + HLC metadata + signature
+  auth Ed25519, pairing, ops ciphertext
+  device_status (latest per device/kind) + remote_commands (24h)
 
 Mobile:
-  Shell Home/Notes/Reminders/Settings
-  Settings: pairing link, SAS, devices, revoke, unpair
-  kurobar-client SyncEngine, loop 3 detik saat proses hidup
-  local notifications, reschedule setelah apply remote
+  Home/Notes/Reminders/Settings + Live from Desktop card
+  sync loop 3 detik; remote loop 2 detik
+  commands sealed dengan space key, target device desktop
 ```
 
 ### Desktop
-- `src-tauri/src/sync/mod.rs` hanya adapter Tauri (command, event, QR SVG).
-- Client/engine/pairing ada di `kurobar-sync/crates/client`.
-- Polling 3 detik; host pairing: create space, QR, SAS, approve.
-- `sync.json` 0600 di app-data directory.
-- `sync-smoke` (engine e2e) dan `sync-host` (harness pairing/notes/reminders)
-  memakai crate yang sama.
+- `src-tauri/src/sync/mod.rs`: adapter Tauri (command, event, QR).
+- `src-tauri/src/sync/presence.rs`: publish status (2 detik saat berubah,
+  heartbeat 5 detik), poll command (2 detik), apply ke `PlatformProvider`.
+- `PlatformState.latest` menyimpan snapshot watcher; presence tidak polling OS
+  dua kali.
+- `remote_command_cursor` di SQLite; poll pertama mengabaikan command >120 detik.
+- `sync-host --presence` adalah harness untuk E2E (publish status palsu,
+  terima command, print log).
 
 ### Relay
-- Endpoint v1 di `kurobar-relay/README.md` dan `docs/protocol-v1.md`.
-- Postgres schema: spaces/devices/pairings/device_keys/ops.
-- Docker Compose memakai additional context `sync: ../kurobar-sync`.
+- Migrasi `0002_presence.sql`: `device_status`, `remote_commands`.
+- Endpoint: `GET/PUT /v1/spaces/{space}/status`,
+  `GET/POST /v1/spaces/{space}/commands`.
+- Status upsert hanya jika `updated_at` lebih baru.
+- Command idempoten per `command_id`, target harus device aktif.
+- `last_seen_at` diperbarui pada setiap auth HTTP/WS.
 - Static X25519 (belum rotasi key/epoch).
-- Revoke tidak menutup WS yang sudah terbuka; mobile memakai polling sehingga
-  request berikutnya mendapat 403.
-- CLI: `crates/cli` (`kurobar-cli`).
 
 ### Mobile
-- `src-tauri/src/sync.rs`: SyncState, loop 3 detik, command pairing/devices.
-- `src/lib/sync.ts`: store status + `dataVersion`; halaman reload saat remote
-  apply; notifikasi di-reschedule dari daftar terbaru.
-- Pairing: paste `kurobar://pair?...` + SAS; `JoinSession` shared.
-- `sync_unpair` menghapus config, reset cursor, rotasi device id.
-- Join yang kena `device already exists` rotasi id dan retry sekali.
-- `MainActivity.kt` tidak memakai `enableEdgeToEdge()` agar tab bar tidak
-  tertutup navigation bar.
-- QR kamera belum ada; background sync belum ada.
+- `src-tauri/src/sync.rs`: pairing/sync/device command.
+- `src-tauri/src/remote.rs`: poll status 2 detik, `notch_command`, optimistic.
+- `src/lib/remote.ts`: store `remoteStatus`; Home card.
+- Kontrol: play/pause, prev, next, volume slider, mute.
+- Stale jika `updated_at` > 8 detik; kontrol disable.
+- QR kamera masih belum ada; background sync belum ada.
 
 ---
 
@@ -110,12 +109,12 @@ Mobile:
 ```bash
 # shared
 cd kurobar-sync
-cargo test --workspace            # 25 passed
+cargo test --workspace            # 29 passed
 cargo clippy --workspace --all-targets -- -D warnings
 
 # core
 cd kurobar-core
-cargo test --manifest-path src-tauri/Cargo.toml --offline   # 18 passed
+cargo test --manifest-path src-tauri/Cargo.toml --offline   # 20 passed
 npm run check                     # 0 errors/warnings
 npm run build
 cargo build --manifest-path src-tauri/Cargo.toml --bin kurobar --offline
@@ -135,48 +134,47 @@ cd src-tauri && cargo check && cargo clippy --all-targets -- -D warnings
 ./kurobar-relay/scripts/iteration2-e2e.sh          # PASS
 ```
 
-Mobile E2E (Iterasi 5): pairing link + SAS, dua arah desktop ↔ phone, offline
-queue, restart, synced reminder + notification setelah `am kill`, revoke 403,
-unpair + re-pair. Bukti di `docs/mobile-sync/evidence/iteration5-*`.
+Iterasi 6 E2E:
+- Harness ↔ relay ↔ phone: status, pause, volume, mute, offline/stale, recovery.
+- Desktop nyata (MPRIS stub + PipeWire) ↔ phone: play, volume 39%, mute.
+- Bukti: `docs/mobile-sync/evidence/iteration6-*`.
 
 ---
 
-## 5. Iterasi 6 — next task list
+## 5. Iterasi 7 — next task list
 
-Tujuan: phone menampilkan status notch desktop dan bisa mengontrol media/volume.
+Tujuan: hardening sebelum release.
 
-1. **Relay realtime tambahan**
-   - Presence/status channel (WS atau polling ringan) untuk lagu/volume.
-   - Command remote terautentikasi (play/pause/next/prev, volume).
-2. **Desktop**
-   - Kirim snapshot media/volume berkala atau saat berubah.
-   - Handler command remote dari phone; hormati device yang di-revoke.
-3. **Mobile**
-   - Panel "Notch" di Home: lagu, artis, progress, volume.
-   - Kontrol media/volume dengan optimistic UI.
-   - Indikator offline/queued.
-4. **E2E**
-   - Desktop memutar lagu → phone menampilkan.
-   - Phone pause/next/volume → desktop berubah.
-   - Revoke/offline tetap aman.
+1. **Key rotation/epoch**
+   - Wrapped key per epoch; rotasi saat revoke.
+   - Client memilih epoch terbaru; ops membawa epoch.
+2. **Key storage**
+   - Desktop: OS keyring; Android: Keystore-wrapped `sync.json`.
+   - Jangan simpan secret plaintext 0600.
+3. **Revoke dan sesi**
+   - Push event revoke / tutup WS; hapus status/command device revoked.
+   - Cleanup status lama dan command kadaluarsa.
+4. **Background sync mobile**
+   - WorkManager/foreground service; sync saat app tidak aktif.
+   - Battery/Doze policy dan interval adaptif.
+5. **Recovery dan audit**
+   - Recovery bila `sync.json` hilang; re-pair aman.
+   - Rate limit presence/command terpisah; audit log minimal.
 
 ---
 
 ## 6. Keputusan/risiko yang masih terbuka
 
-- **Key storage:** `sync.json` masih plaintext 0600; OS keyring/Keystore belum.
+- **Key storage:** `sync.json` plaintext 0600; keyring/Keystore belum.
 - **Key rotation:** static X25519, belum ada epoch/rotation.
-- **Background sync:** belum ada WorkManager/foreground service; sync hanya
-  saat proses hidup.
-- **QR kamera:** pairing mobile masih paste link; scanner belum diuji di
-  perangkat nyata.
-- **Revoke:** terdeteksi sebagai error 403 pada request berikutnya; belum ada
-  push event revoke.
-- **`last_seen_at`:** relay belum memperbarui timestamp ini.
-- **APK debug** ~288 MB; ukuran release belum diukur.
-- **Emulator:** `kurobar_aosp` (AOSP API 30) adalah target stabil; image
-  google_apis API 30 OOM di mesin 7.5 GB.
+- **Transport presence:** polling 2 detik; belum push WS/SSE.
+- **Command retention:** 24 jam; belum ada ack eksplisit per command.
+- **Satu desktop:** status terbaru menang jika ada beberapa desktop.
+- **Media UI:** artwork, scrub/seek, shuffle/repeat belum tampil.
+- **Background sync:** belum ada WorkManager/foreground service.
+- **QR kamera:** pairing mobile masih paste link.
 - **Android 13+ notification permission:** belum diuji.
+- **`sync.json` 0600** dan APK debug ~290 MB.
 
 ---
 
@@ -186,7 +184,7 @@ Tujuan: phone menampilkan status notch desktop dan bisa mengontrol media/volume.
 - JDK 17: `/home/ghifari/.local/opt/jdk-17.0.21.1+2`
 - NDK: `27.0.12077973`
 - AVD stabil: `kurobar_aosp` (AOSP API 30, x86_64)
-- Emulator (RAM host terbatas):
+- Emulator:
   ```bash
   emulator -avd kurobar_aosp -no-window -no-audio -no-boot-anim \
     -no-snapshot -gpu swiftshader_indirect -memory 1024
@@ -197,20 +195,29 @@ Tujuan: phone menampilkan status notch desktop dan bisa mengontrol media/volume.
     -e POSTGRES_PASSWORD=kurobar -e POSTGRES_DB=kurobar \
     -p 55432:5432 postgres:16-alpine
   ```
-- Relay lokal (bisa diakses emulator lewat IP LAN):
+- Relay lokal:
   ```bash
   cd kurobar-relay
   DATABASE_URL=postgres://postgres:kurobar@127.0.0.1:55432/kurobar \
   RELAY_BIND=0.0.0.0:8787 ./target/debug/kurobar-relay
   ```
-- Pairing E2E:
+- Pairing/sync harness:
   ```bash
-  cd kurobar-core
   src-tauri/target/debug/sync-host --dir /tmp/host \
     --relay http://<LAN-IP>:8787 --pair --name desktop-host
-  # paste URI di mobile; host auto-approve; sync:
   src-tauri/target/debug/sync-host --dir /tmp/host --sync 30
   ```
+- Presence harness:
+  ```bash
+  src-tauri/target/debug/sync-host --dir /tmp/host --presence \
+    --title "Night Drive" --artist "Kuro" --volume 64 --seconds 120
+  ```
+- Desktop nyata untuk uji presence:
+  ```bash
+  DISPLAY=:0 DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus \
+  KUROBAR_DATA_DIR=/tmp/desktop ./src-tauri/target/debug/kurobar
+  ```
+  Media bisa disimulasikan dengan MPRIS Python (`dbus-python` + PyGObject).
 - Cleartext Android hanya debug; production butuh TLS relay.
 
 ---
@@ -218,10 +225,22 @@ Tujuan: phone menampilkan status notch desktop dan bisa mengontrol media/volume.
 ## 8. Dokumen acuan
 
 - `kurobar-core/docs/mobile-sync/analysis.md`
-- `kurobar-core/docs/mobile-sync/iteration-{0,1,2,3,4,5}-report.md`
+- `kurobar-core/docs/mobile-sync/iteration-{0,1,2,3,4,5,6}-report.md`
 - `kurobar-core/docs/mobile-sync/evidence/`
 - `kurobar-relay/docs/protocol-v1.md`
 - `kurobar-sync/README.md`
 - `kurobar-mobile/README.md`
 
-Mulai Iterasi 6 dengan membaca dokumen ini dan `iteration-5-report.md`.
+Mulai Iterasi 7 dengan membaca dokumen ini dan `iteration-6-report.md`.
+
+---
+
+## 9. Commit Iterasi 6
+
+Diisi setelah commit:
+
+- `kurobar-sync`: —
+- `kurobar-relay`: —
+- `kurobar-core`: —
+- `kurobar-mobile`: —
+- `angernotch`: —

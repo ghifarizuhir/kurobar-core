@@ -1,0 +1,5 @@
+MPRIS stub listening as org.mpris.MediaPlayer2.harness
+PlayPause -> Paused
+Next
+PlayPause -> Playing
+Next
