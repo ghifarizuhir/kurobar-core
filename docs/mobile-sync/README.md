@@ -19,6 +19,8 @@ Dokumen perjalanan mobile + relay.
   notifications, desktop ↔ phone e2e.
 - [iteration-6-report.md](iteration-6-report.md) — encrypted presence, live
   notch card, remote media/volume, harness and real-desktop e2e.
+- [iteration-7a-report.md](iteration-7a-report.md) — epoch key rotation,
+  pairing after rotation, revoke cleanup, rate limits, recovery.
 - [evidence/](evidence/) — screenshot dan log verifikasi.
 
 Repo implementasi:

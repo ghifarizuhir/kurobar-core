@@ -1,7 +1,7 @@
 # Mobile Sync — Session State (handoff)
 
 **Tanggal:** 13 Desember 2026  
-**Status:** Iterasi 0–6 selesai. Sisa 2 iterasi: 7 dan 8.  
+**Status:** Iterasi 0–6 dan 7a selesai. Sisa 7b dan 8.  
 **Tujuan dokumen:** titik pulih setelah session compaction. Baca ini dulu sebelum
 melanjutkan; dokumen ini menggantikan ketergantungan pada riwayat chat.
 
@@ -18,10 +18,11 @@ melanjutkan; dokumen ini menggantikan ketergantungan pada riwayat chat.
 | 4 | ✅ | `kurobar-sync` consolidation + mobile shell + notifikasi lokal |
 | 5 | ✅ | Shared `kurobar-client`, mobile pairing + sync dua arah, devices/revoke |
 | 6 | ✅ | Presence terenkripsi, live notch card, remote media/volume, E2E nyata |
-| 7 | ⏳ | Hardening: key rotation/epoch, key storage, background sync, recovery |
+| 7a | ✅ | Key rotation/epoch, pairing epoch, revoke cleanup, rate limit |
+| 7b | ⏳ | Keyring/Keystore, background sync, Android 13, recovery UX |
 | 8 | ⏳ | Release: signing, CI, crash reporting, onboarding, distribusi |
 
-Estimasi sisa: 3–4 minggu part-time.
+Estimasi sisa: 2–3 minggu part-time.
 
 ---
 
@@ -109,7 +110,7 @@ Mobile:
 ```bash
 # shared
 cd kurobar-sync
-cargo test --workspace            # 29 passed
+cargo test --workspace            # 31 passed
 cargo clippy --workspace --all-targets -- -D warnings
 
 # core
@@ -141,32 +142,31 @@ Iterasi 6 E2E:
 
 ---
 
-## 5. Iterasi 7 — next task list
+## 5. Iterasi 7b — next task list
 
-Tujuan: hardening sebelum release.
+Tujuan: platform hardening sebelum release.
 
-1. **Key rotation/epoch**
-   - Wrapped key per epoch; rotasi saat revoke.
-   - Client memilih epoch terbaru; ops membawa epoch.
-2. **Key storage**
-   - Desktop: OS keyring; Android: Keystore-wrapped `sync.json`.
-   - Jangan simpan secret plaintext 0600.
-3. **Revoke dan sesi**
-   - Push event revoke / tutup WS; hapus status/command device revoked.
-   - Cleanup status lama dan command kadaluarsa.
-4. **Background sync mobile**
-   - WorkManager/foreground service; sync saat app tidak aktif.
-   - Battery/Doze policy dan interval adaptif.
-5. **Recovery dan audit**
-   - Recovery bila `sync.json` hilang; re-pair aman.
-   - Rate limit presence/command terpisah; audit log minimal.
+1. **Key storage**
+   - Desktop: OS keyring (Secret Service/Credential Manager).
+   - Android: Keystore membungkus `sync.json` (AES-GCM via Kotlin/JNI).
+   - Migrasi otomatis dari file plaintext 0600.
+2. **Background sync mobile**
+   - WorkManager periodic + opsi foreground service.
+   - Sync singkat tanpa UI (JNI ke `SyncEngine`), Doze/backoff.
+3. **Android 13+**
+   - Uji runtime notification permission di API 33+.
+4. **Recovery UX**
+   - Jelaskan konsekuensi unpair/re-pair; tombol reset yang aman.
+5. **Audit/rate limit**
+   - Pertimbangkan rate limit terdistribusi (bukan in-memory).
+   - Audit log minimal tanpa ciphertext.
 
 ---
 
 ## 6. Keputusan/risiko yang masih terbuka
 
 - **Key storage:** `sync.json` plaintext 0600; keyring/Keystore belum.
-- **Key rotation:** static X25519, belum ada epoch/rotation.
+- **Rate limit:** in-memory per relay instance; belum terdistribusi.
 - **Transport presence:** polling 2 detik; belum push WS/SSE.
 - **Command retention:** 24 jam; belum ada ack eksplisit per command.
 - **Satu desktop:** status terbaru menang jika ada beberapa desktop.
@@ -243,3 +243,10 @@ Mulai Iterasi 7 dengan membaca dokumen ini dan `iteration-6-report.md`.
 - `kurobar-core` `cf6b279` — report, evidence, handoff.
 - `kurobar-mobile` `28d3eb6` — Live from Desktop card + remote controls.
 - `angernotch` `342c459` — salinan laporan/evidence.
+
+Commit Iterasi 7a diisi setelah commit:
+- `kurobar-sync`: —
+- `kurobar-relay`: —
+- `kurobar-core`: —
+- `kurobar-mobile`: —
+- `angernotch`: —

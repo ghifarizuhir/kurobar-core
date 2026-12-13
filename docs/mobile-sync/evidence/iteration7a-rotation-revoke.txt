@@ -1,0 +1,59 @@
+Iteration 7a — key rotation, revoke, cleanup evidence
+
+Environment
+- Relay kurobar-relay + PostgreSQL migrations 0001..0005.
+- Harness A (host) and harness B/C (joined clients) using the shared
+  kurobar-client engine.
+- Android API 30 AOSP emulator, debug APK with epoch-aware sync.
+
+Rotation with two harness devices
+- A created the space and B joined: SAS 685968, both epoch 1.
+- A added "pre rotation", synced; B pulled it.
+- A `--rotate` → ROTATED=2, EPOCH=2 KEYS=2; B still EPOCH=1 KEYS=1.
+- A added "post rotation" and synced at epoch 2.
+- B `--sync` → `SYNC pushed=0 pulled=1 applied=1 updated=note`, notes
+  "post rotation" + "pre rotation"; B `--epoch` → EPOCH=2 KEYS=2.
+- Relay `device_keys` had epoch 1 (pairing) and epoch 2 (rotation), each with
+  `from_device_id`.
+
+Revoke
+- A revoked B: REVOKED=… ROTATED=3, EPOCH=3 KEYS=3.
+- B `--sync` → `SYNC_ERROR=relay error 403 Forbidden: device is revoked`;
+  B stayed at epoch 2 with 2 keys.
+- Relay deleted B's `device_keys` (count 0), status, and commands; the space
+  `current_epoch` became 3.
+- A synced "after revoke" at epoch 3; B never received it.
+
+Pairing after rotation
+- A rotated to epoch 4, created a pairing, and C joined.
+- C `--epoch` → EPOCH=4 KEYS=1 from the pairing response; the relay stored
+  `pairings.wrapped_epoch=4`.
+- C `--sync` fetched epochs 1..3 (uploaded by the host during approval):
+  `EPOCH=4 KEYS=4`, pulled 3 notes and decrypted the epoch-1 history.
+
+Mobile runtime
+- Fresh app data; phone paired with the host at epoch 5.
+- The phone fetched epoch keys 1..5 and pulled all 3 notes (cursor 26).
+- `adds`/Settings showed paired, online, host-a `seen just now` (last_seen_at
+  fix).
+- Host revoked the phone: ROTATED=6, EPOCH=6 KEYS=6.
+- Phone Settings showed `Sync: relay error 403 Forbidden: device is revoked`
+  and the device refresh failed; notes stayed local.
+
+Cleanup and limits
+- Revoke deletes `device_status`, `remote_commands` (sender or target), and
+  `device_keys` for the revoked device in one transaction.
+- Status rows older than 5 minutes are deleted opportunistically; commands
+  older than 24 hours are removed on post.
+- Fixed-window rate limits: status 90/min, commands 60/min, key uploads 10/min.
+- `RateLimiter` unit test passes.
+
+Screenshots
+- iteration7a-phone-paired.png   settings after joining at epoch 5
+- iteration7a-phone-history.png  3 notes pulled across epochs 1..4
+- iteration7a-phone-revoked.png  revoked 403 in settings
+
+Limitations (7b)
+- Key storage is still `sync.json` 0600; no OS keyring/Android Keystore yet.
+- Background sync/WorkManager not implemented.
+- WS revoke close is implemented for future WS clients; the mobile app polls.

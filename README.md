@@ -99,6 +99,10 @@ While paired, the desktop publishes an encrypted notch snapshot (now playing +
 volume) every 2 seconds and applies media/volume commands from paired phones.
 The phone shows it in **Live from Desktop** on Home.
 
+Revoking a device rotates the space key to a new epoch, wraps it for every
+remaining active device, and deletes the revoked device's keys/status/commands.
+The shared client keeps older epoch keys to decrypt history.
+
 ### Shared UI changes
 
 Overlay components (`NotchShell`, `IdlePill`, `ExpandedShell`, panels), icons, tokens, and `src/core` helpers are not in this repository. Change them in [kurobar-ui](https://github.com/ghifarizuhir/kurobar-ui), tag a release, then bump the tarball URL here:
