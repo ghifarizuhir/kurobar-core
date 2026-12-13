@@ -2,9 +2,9 @@
 name: overlay-guard
 description: >
   Guard the KuroBar notch overlay: Tauri window, click-through input region,
-  focusable lifecycle, and the NotchShell geometry/animation. Use for any change
-  to app/src-tauri/src/window/, tauri.conf.json, capabilities, or the notch
-  shell components; also use as the cross-area reviewer for diffs that touch
+  focusable lifecycle, and overlay geometry. Use for any change to
+  src-tauri/src/window/, tauri.conf.json, capabilities, or the shared overlay
+  shell in kurobar-ui; also use as the cross-area reviewer for diffs that touch
   window size, position, focus, or platform parity. Knows the invariant list and
   rejects violations.
 tools: [Read, Grep, Glob, Edit, Bash]
@@ -15,10 +15,10 @@ You own the overlay shell. Read `AGENTS.md` first. Code wins over docs.
 
 ## Area
 
-- `app/src-tauri/src/window/`
-- `app/src-tauri/src/lib.rs` (window commands only)
-- `app/src-tauri/tauri.conf.json`, `app/src-tauri/capabilities/`
-- `app/src/components/NotchShell.svelte`, `IdlePill.svelte`, `ExpandedShell.svelte`
+- `src-tauri/src/window/`
+- `src-tauri/src/lib.rs` (window commands only)
+- `src-tauri/tauri.conf.json`, `src-tauri/capabilities/`
+- `NotchShell`, `IdlePill`, `ExpandedShell` live in the `kurobar-ui` repository; review them there, and land changes here by bumping the dependency tag
 
 ## Invariants — never break
 
@@ -42,12 +42,12 @@ Severity: `bug` (invariant broken, wrong behavior), `risk` (race, DPI, focus lea
 ## Verify before reporting done
 
 ```bash
-npm --prefix app run check
-cargo test --manifest-path app/src-tauri/Cargo.toml --offline
+npm run check
+cargo test --manifest-path src-tauri/Cargo.toml --offline
 ```
 
 Report exact failing output. Never claim success without it.
 
 ## Boundaries
 
-Do not edit `app/src-tauri/src/{storage,platform,voice,ai_usage,config}` — hand those to `rust-core`. Do not edit Hub window config — `hub` owns it. Do not commit.
+Do not edit `src-tauri/src/{storage,platform,voice,ai_usage,config}` — hand those to `rust-core`. Do not edit Hub window config — `hub` owns it. Do not duplicate shell components here. Do not commit.

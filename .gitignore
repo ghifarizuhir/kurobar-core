@@ -2,17 +2,13 @@
 reference/
 
 # Node / Vite build outputs
-app/node_modules/
-app/dist/
-app/.svelte-kit/
-landing/node_modules/
-landing/dist/
-ui/node_modules/
-ui/dist/
+node_modules/
+dist/
+.svelte-kit/
 
 # Rust / Tauri build outputs
-app/src-tauri/target/
-app/src-tauri/gen/
+src-tauri/target/
+src-tauri/gen/
 
 # Secrets, local databases, and OS artifacts
 .env

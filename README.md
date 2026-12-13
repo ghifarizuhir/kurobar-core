@@ -2,9 +2,11 @@
   <img src="assets/kurobar-banner.svg" alt="KuroBar Banner" width="100%" />
 </p>
 
-# kurobar
+# kurobar-core
 
 Lightweight Dynamic Island-style desktop overlay for **Linux** and **Windows**, built with **Tauri v2 (Rust)** and **Svelte 5 (TypeScript)**.
+
+This repository is the application core. The marketing site lives in [kurobar-landing](https://github.com/ghifarizuhir/kurobar-landing), and the shared overlay components live in [kurobar-ui](https://github.com/ghifarizuhir/kurobar-ui).
 
 ## Features
 
@@ -17,9 +19,10 @@ Lightweight Dynamic Island-style desktop overlay for **Linux** and **Windows**, 
 
 ## Project Structure
 
-- `app/` — Tauri v2 + Svelte 5 application (`src/` frontend, `src-tauri/` Rust backend)
-- `landing/` — Static marketing landing page (Vite 6 + Svelte 5)
+- `src/` — Svelte 5 frontend (`App.svelte` state machine, Hub, styles)
+- `src-tauri/` — Rust backend and Tauri configuration
 - `notch-mvp/` — Design system (`DESIGN.md`), architecture (`ARCHITECTURE.md`), and FigCraft source (`notch-mvp.figcraft`)
+- `kurobar-ui` — Shared overlay components, icons, tokens, and frontend helpers (Git dependency)
 
 ## Prerequisites
 
@@ -42,38 +45,23 @@ Lightweight Dynamic Island-style desktop overlay for **Linux** and **Windows**, 
 ## Development
 
 ```bash
-cd app
 npm install
 npm run tauri dev
 ```
-
-### Landing page
-
-```bash
-cd landing
-npm install
-npm run dev
-```
-
-Build the static bundle with `npm run build`; the output is `landing/dist/`.
-
-Set `VITE_SITE_URL` for production builds so the canonical and Open Graph URLs are absolute, for example:
-
-```bash
-VITE_SITE_URL=https://kurobar.app npm run build
-```
-
-The default is `https://kurobar.example`.
 
 ### Checks & Tests
 
 ```bash
 # Frontend type-check & production bundle
-npm --prefix app run check && npm --prefix app run build
+npm run check && npm run build
 
 # Rust backend unit tests
-cargo test --manifest-path app/src-tauri/Cargo.toml --offline
+cargo test --manifest-path src-tauri/Cargo.toml --offline
 ```
+
+### Shared UI changes
+
+Overlay components (`NotchShell`, `IdlePill`, `ExpandedShell`, panels), icons, tokens, and `src/core` helpers are not in this repository. Change them in [kurobar-ui](https://github.com/ghifarizuhir/kurobar-ui), tag a release, then bump the `kurobar-ui` dependency here.
 
 ## License
 

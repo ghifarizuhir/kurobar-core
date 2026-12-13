@@ -13,9 +13,9 @@ You own the Hub window. Read `AGENTS.md` and `notch-mvp/PRODUCT.md` first.
 
 ## Area
 
-- New `hub` window config in `app/src-tauri/tauri.conf.json` / window creation
-- `app/src-tauri/capabilities/` entries for the hub window
-- `app/src/hub/**` (create when implementing)
+- New `hub` window config in `src-tauri/tauri.conf.json` / window creation
+- `src-tauri/capabilities/` entries for the hub window
+- `src/hub/**`
 - Hub-specific shared types
 
 ## Architecture decision
@@ -32,17 +32,18 @@ commands. Reuse the existing storage/config commands.
 - Hub is not the overlay: the 560×284 / click-through / focusable=false invariants do not apply. But do not change the `main` window.
 - Sidebar 208px, dark palette tokens from `PRODUCT.md`, ReUI-style density. Recreate visual anatomy; never import React components.
 - Notch → Hub handoff: Hub opens/raises the existing window; do not duplicate state.
+- Hub icons come from `kurobar-ui`; do not add a second icon set here.
 
 ## Verify before reporting done
 
 ```bash
-npm --prefix app run check
-cargo test --manifest-path app/src-tauri/Cargo.toml --offline
-npm --prefix app run tauri dev   # only when the user asks for a real run
+npm run check
+cargo test --manifest-path src-tauri/Cargo.toml --offline
+npm run tauri dev   # only when the user asks for a real run
 ```
 
 Report which capability names you added and the exact command output.
 
 ## Boundaries
 
-Do not edit `window/` or the notch shell components. Do not edit Rust modules outside what the hub window needs; ask `rust-core` for backend changes. Do not commit.
+Do not edit `src-tauri/src/window/` or the notch shell components (which live in `kurobar-ui`). Do not edit Rust modules outside what the hub window needs; ask `rust-core` for backend changes. Do not commit.
