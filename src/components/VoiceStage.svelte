@@ -15,11 +15,23 @@
     autoListenNonce?: number;
     onAutoListenConsumed?: () => void;
     onDataMutated?: () => void;
+    /** Landing demos drive the bot directly; the app leaves these unset. */
+    demoState?: BotState;
+    demoCopy?: string;
   }
 
-  let { active = true, autoListenNonce = 0, onAutoListenConsumed, onDataMutated }: Props = $props();
+  let {
+    active = true,
+    autoListenNonce = 0,
+    onAutoListenConsumed,
+    onDataMutated,
+    demoState,
+    demoCopy
+  }: Props = $props();
 
-  let botState = $state<BotState>("idle");
+  // Demo mode seeds the bot once; the app leaves it unset and Tauri drives it.
+  // svelte-ignore state_referenced_locally
+  let botState = $state<BotState>(demoState ?? "idle");
   let transcript = $state("“Hey, what’s on my schedule today?”");
   let replyText = $state("");
   let lookX = $state(0);
@@ -108,6 +120,10 @@
   });
 
   $effect(() => {
+    if (demoState) botState = demoState;
+  });
+
+  $effect(() => {
     if (autoListenNonce > 0 && active && botState === "idle") {
       onAutoListenConsumed?.();
       void startListening();
@@ -124,7 +140,7 @@
   <VectorBot {botState} {active} {lookX} {lookY} />
 
   <div class="controls">
-    <div class="copy">{botState === "speaking" && replyText ? replyText : transcript}</div>
+    <div class="copy">{demoCopy ?? (botState === "speaking" && replyText ? replyText : transcript)}</div>
 
     <div class="action-row">
       {#if botState === "idle"}
