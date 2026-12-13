@@ -1,7 +1,9 @@
 <script lang="ts">
   import { onDestroy, onMount } from "svelte";
   import NotchShell from "./components/NotchShell.svelte";
-  import ExpandedHeader, { type ActiveTool } from "./components/ExpandedHeader.svelte";
+  import IdlePill from "./components/IdlePill.svelte";
+  import ExpandedShell from "./components/ExpandedShell.svelte";
+  import type { ActiveTool } from "./components/ExpandedHeader.svelte";
   import NotesPanel from "./components/NotesPanel.svelte";
   import RemindersPanel, { type ReminderItem } from "./components/RemindersPanel.svelte";
   import TaskBanner from "./components/TaskBanner.svelte";
@@ -12,10 +14,10 @@
   import AiUsagePanel, { type AiToolQuota } from "./components/AiUsagePanel.svelte";
   import VoiceStage from "./components/VoiceStage.svelte";
   import SettingsPanel, { type AppSettingsView } from "./components/SettingsPanel.svelte";
-  import StatusFooter, {
-    type BatterySnapshot,
-    type BluetoothDevice,
-    type VolumeSnapshot,
+  import type {
+    BatterySnapshot,
+    BluetoothDevice,
+    VolumeSnapshot,
   } from "./components/StatusFooter.svelte";
   import type { IconName } from "./components/Icon.svelte";
   import type { NotchState } from "./core/types";
@@ -440,36 +442,12 @@
     onStateChange={handleShellStateChange}
   >
     {#if notchState === "idle"}
-      <div class="idle-pill">
-        <span class="clock tnum">{clock}</span>
-        {#if reminders.length > 0}
-          <span class="next-rem tnum">{reminders[0].formatted_due}</span>
-        {:else}
-          <svg class="mini-bot" width="26" height="20" viewBox="0 0 26 20" aria-label="AI Ready">
-            <rect x="0" y="7" width="3" height="6" rx="1.5" fill="#8b9d9f" />
-            <rect x="23" y="7" width="3" height="6" rx="1.5" fill="#8b9d9f" />
-            <rect x="5" y="2" width="18" height="16" rx="6" fill="#4b585a" />
-            <rect
-              x="3"
-              y="2.5"
-              width="18"
-              height="16"
-              rx="6"
-              fill="#8b9d9f"
-              stroke="#a6b8ba"
-              stroke-width="0.8"
-            />
-            <rect x="5" y="4.5" width="14" height="12" rx="4.5" fill="#181a1d" />
-            <g
-              class="mini-eyes"
-              style:transform={`translate(${(miniLookX * 1.6).toFixed(2)}px, ${(miniLookY * 1.1).toFixed(2)}px)`}
-            >
-              <rect class="mini-eye" x="8" y="8" width="2.5" height="5" rx="1.25" fill="#ffffff" />
-              <rect class="mini-eye" x="13.5" y="8" width="2.5" height="5" rx="1.25" fill="#ffffff" />
-            </g>
-          </svg>
-        {/if}
-      </div>
+      <IdlePill
+        {clock}
+        reminder={reminders.length > 0 ? reminders[0].formatted_due : null}
+        lookX={miniLookX}
+        lookY={miniLookY}
+      />
     {:else if notchState === "media"}
       <MediaCompact playing={os.media.playing} artUrl={os.media.art_url} />
     {:else if notchState === "volume"}
@@ -489,88 +467,76 @@
         onSecondary={handleBannerSnooze}
       />
     {:else if notchState === "expanded"}
-      <div class="expanded-shell" class:collapsing={isCollapsing}>
-        <div class="shell-chrome">
-          <ExpandedHeader
-            {clock}
-            {dateLabel}
-            {activeTool}
-            onSelectTool={(t) => {
-              activeTool = t;
-              inputFocused = false;
-              sliderDragging = false;
-            }}
-          />
-        </div>
-
-        <div class="main-stage">
-          {#key activeTool}
-            <div class="stage-panel">
-              {#if activeTool === "notes"}
-                <NotesPanel
-                  onFocusChange={(f) => (inputFocused = f)}
-                  onAskAgent={() => {
-                    inputFocused = false;
-                    activeTool = "home";
-                    autoListenNonce += 1;
-                  }}
-                />
-              {:else if activeTool === "reminders"}
-                <RemindersPanel
-                  {reminders}
-                  onRemindersChange={(list) => (reminders = list)}
-                  onAskAgent={() => {
-                    inputFocused = false;
-                    activeTool = "home";
-                    autoListenNonce += 1;
-                  }}
-                />
-              {:else if activeTool === "ai"}
-                <AiUsagePanel tools={aiTools} />
-              {:else if activeTool === "settings"}
-                <SettingsPanel
-                  {theme}
-                  {aiQuotaAlerts}
-                  {miniMode}
-                  onThemeChange={applyTheme}
-                  onAlertsChange={(enabled) => (aiQuotaAlerts = enabled)}
-                  onToggleMini={() => {
-                    miniMode = !miniMode;
-                  }}
-                  onFocusChange={(f) => (inputFocused = f)}
-                />
-              {:else if activeTool === "media"}
-                <MediaPlayerCard
-                  media={os.media}
-                  onAction={handleMediaAction}
-                  onDraggingChange={(d) => (sliderDragging = d)}
-                />
-              {:else}
-                <VoiceStage
-                  active={notchState === "expanded" && activeTool === "home"}
-                  {autoListenNonce}
-                  onAutoListenConsumed={() => (autoListenNonce = 0)}
-                  onDataMutated={async () => {
-                    const list = await safeInvoke<ReminderItem[]>("list_reminders");
-                    if (list) reminders = list;
-                  }}
-                />
-              {/if}
-            </div>
-          {/key}
-        </div>
-
-        <div class="shell-chrome">
-          <StatusFooter
-            battery={os.battery}
-            bluetooth={os.bluetooth}
-            volume={os.volume}
-            onVolumeChange={handleVolumeChange}
-            onToggleMute={handleToggleMute}
-            onDraggingChange={(d) => (sliderDragging = d)}
-          />
-        </div>
-      </div>
+      <ExpandedShell
+        {clock}
+        {dateLabel}
+        {activeTool}
+        onSelectTool={(t) => {
+          activeTool = t;
+          inputFocused = false;
+          sliderDragging = false;
+        }}
+        battery={os.battery}
+        bluetooth={os.bluetooth}
+        volume={os.volume}
+        onVolumeChange={handleVolumeChange}
+        onToggleMute={handleToggleMute}
+        onDraggingChange={(d) => (sliderDragging = d)}
+        collapsing={isCollapsing}
+      >
+        {#key activeTool}
+          {#if activeTool === "notes"}
+            <NotesPanel
+              onFocusChange={(f) => (inputFocused = f)}
+              onAskAgent={() => {
+                inputFocused = false;
+                activeTool = "home";
+                autoListenNonce += 1;
+              }}
+            />
+          {:else if activeTool === "reminders"}
+            <RemindersPanel
+              {reminders}
+              onRemindersChange={(list) => (reminders = list)}
+              onAskAgent={() => {
+                inputFocused = false;
+                activeTool = "home";
+                autoListenNonce += 1;
+              }}
+            />
+          {:else if activeTool === "ai"}
+            <AiUsagePanel tools={aiTools} />
+          {:else if activeTool === "settings"}
+            <SettingsPanel
+              {theme}
+              {aiQuotaAlerts}
+              {miniMode}
+              onThemeChange={applyTheme}
+              onAlertsChange={(enabled) => (aiQuotaAlerts = enabled)}
+              onToggleMini={() => {
+                miniMode = !miniMode;
+              }}
+              onFocusChange={(f) => (inputFocused = f)}
+            />
+          {:else if activeTool === "media"}
+            <MediaPlayerCard
+              media={os.media}
+              onAction={handleMediaAction}
+              onDraggingChange={(d) => (sliderDragging = d)}
+            />
+          {:else}
+            <VoiceStage
+              active={notchState === "expanded" && activeTool === "home"}
+              {autoListenNonce}
+              onAutoListenConsumed={() => (autoListenNonce = 0)}
+              onDataMutated={async () => {
+                const list = await safeInvoke<ReminderItem[]>("list_reminders");
+                if (list) reminders = list;
+              }}
+            />
+          {/if}
+        {/key}
+      </ExpandedShell>
     {/if}
   </NotchShell>
 </main>
@@ -583,86 +549,13 @@
     align-items: flex-start;
   }
 
-  .idle-pill {
-    width: 100%;
-    height: 100%;
-    padding: 0 14px;
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    font-size: 11px;
-    font-weight: 600;
-    animation: pill-fade-in 140ms ease-out both;
-  }
 
-  .clock {
-    color: var(--ink-dim);
-  }
 
-  .next-rem {
-    color: var(--status-amber);
-  }
 
-  .mini-bot {
-    display: block;
-    flex-shrink: 0;
-  }
 
-  .mini-eyes {
-    transition: transform 110ms ease-out;
-  }
 
-  .mini-eye {
-    transform-origin: center 10.5px;
-    animation: mini-blink 4.6s ease-in-out infinite;
-  }
 
-  @keyframes mini-blink {
-    0%,
-    94%,
-    100% {
-      transform: scaleY(1);
-    }
-    97% {
-      transform: scaleY(0.15);
-    }
-  }
 
-  .expanded-shell {
-    width: 100%;
-    height: 100%;
-    padding: 14px 20px 18px;
-    display: flex;
-    flex-direction: column;
-    justify-content: space-between;
-    transition:
-      opacity 90ms ease-out,
-      transform 90ms ease-out;
-  }
-
-  .expanded-shell.collapsing {
-    opacity: 0;
-    transform: translate3d(0, 4px, 0);
-  }
-
-  .shell-chrome {
-    animation: content-rise 160ms cubic-bezier(0.22, 1, 0.36, 1) both;
-  }
-
-  .main-stage {
-    height: 140px;
-    display: flex;
-    align-items: center;
-    animation: content-rise 160ms cubic-bezier(0.22, 1, 0.36, 1) 50ms both;
-  }
-
-  .stage-panel {
-    width: 100%;
-    height: 100%;
-    display: flex;
-    align-items: center;
-    animation: stage-crossfade 130ms cubic-bezier(0.22, 1, 0.36, 1) both;
-  }
 
   @keyframes pill-fade-in {
     from {
@@ -670,28 +563,6 @@
     }
     to {
       opacity: 1;
-    }
-  }
-
-  @keyframes content-rise {
-    from {
-      opacity: 0;
-      transform: translate3d(0, 6px, 0);
-    }
-    to {
-      opacity: 1;
-      transform: translate3d(0, 0, 0);
-    }
-  }
-
-  @keyframes stage-crossfade {
-    from {
-      opacity: 0;
-      transform: translate3d(0, 4px, 0);
-    }
-    to {
-      opacity: 1;
-      transform: translate3d(0, 0, 0);
     }
   }
 </style>

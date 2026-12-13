@@ -142,7 +142,9 @@
   onDestroy(() => {
     clearTimers();
     if (shrinkTimer) clearTimeout(shrinkTimer);
-    document.removeEventListener("mouseleave", handleDocMouseLeave);
+    if (typeof document !== "undefined") {
+      document.removeEventListener("mouseleave", handleDocMouseLeave);
+    }
   });
 </script>
 

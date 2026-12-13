@@ -13,11 +13,14 @@
   interface Props {
     onFocusChange: (focused: boolean) => void;
     onAskAgent: () => void;
+    demoNotes?: NoteItem[] | null;
   }
 
-  let { onFocusChange, onAskAgent }: Props = $props();
+  let { onFocusChange, onAskAgent, demoNotes = null }: Props = $props();
 
-  let notes = $state<NoteItem[]>([]);
+  // Demo data seeds the panel once; the app leaves it null and loads from SQLite.
+  // svelte-ignore state_referenced_locally
+  let notes = $state<NoteItem[]>(demoNotes ?? []);
   let editingId = $state<number | null>(null);
   let editDraft = $state("");
   let copiedId = $state<number | "all" | null>(null);
@@ -26,6 +29,8 @@
   let copyTimer: ReturnType<typeof setTimeout> | null = null;
 
   onMount(async () => {
+    if (demoNotes !== null) return;
+
     try {
       const list = await safeInvoke<NoteItem[]>("list_notes");
       if (list) notes = list;
