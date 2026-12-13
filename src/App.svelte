@@ -476,6 +476,12 @@
           inputFocused = false;
           sliderDragging = false;
         }}
+        onOpenHub={() => {
+          activeTool = "home";
+          inputFocused = false;
+          sliderDragging = false;
+          notchState = restingState();
+        }}
         battery={os.battery}
         bluetooth={os.bluetooth}
         volume={os.volume}

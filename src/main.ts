@@ -1,9 +1,34 @@
 import { mount } from "svelte";
 import "./styles/tokens.css";
-import App from "./App.svelte";
 
-const app = mount(App, {
-  target: document.getElementById("app")!,
-});
+async function getWindowLabel(): Promise<string | null> {
+  try {
+    const { getCurrentWindow } = await import("@tauri-apps/api/window");
+    return getCurrentWindow().label;
+  } catch {
+    return null;
+  }
+}
 
-export default app;
+function hasHubQueryParam(): boolean {
+  try {
+    return new URLSearchParams(window.location.search).get("window") === "hub";
+  } catch {
+    return false;
+  }
+}
+
+async function boot() {
+  const target = document.getElementById("app")!;
+  const label = await getWindowLabel();
+  if (label === "hub" || (label === null && hasHubQueryParam())) {
+    await import("./hub/hub.css");
+    const { default: Hub } = await import("./hub/Hub.svelte");
+    mount(Hub, { target });
+  } else {
+    const { default: App } = await import("./App.svelte");
+    mount(App, { target });
+  }
+}
+
+void boot();

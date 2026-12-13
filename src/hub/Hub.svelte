@@ -1,0 +1,140 @@
+<script lang="ts">
+  import { onMount } from "svelte";
+  import { getCurrentWindow } from "@tauri-apps/api/window";
+  import Icon, { type IconName } from "../components/Icon.svelte";
+  import type { HubPage } from "./types";
+  import ConsolePage from "./ConsolePage.svelte";
+  import NotesPage from "./NotesPage.svelte";
+  import RemindersPage from "./RemindersPage.svelte";
+  import SettingsPage from "./SettingsPage.svelte";
+
+  interface NavItem {
+    id: HubPage;
+    label: string;
+    icon: IconName;
+  }
+
+  const workspace: NavItem[] = [
+    { id: "console", label: "Console", icon: "sparkles-ai" },
+    { id: "notes", label: "Notes", icon: "notes" },
+    { id: "reminders", label: "Reminders", icon: "bell-reminder" },
+  ];
+
+  const system: NavItem[] = [
+    { id: "settings", label: "Settings", icon: "settings" },
+  ];
+
+  let active = $state<HubPage>("console");
+  let maximized = $state(false);
+  let win: ReturnType<typeof getCurrentWindow> | null = null;
+
+  const titles: Record<HubPage, string> = {
+    console: "Console",
+    notes: "Notes",
+    reminders: "Reminders",
+    settings: "Settings",
+  };
+
+  onMount(() => {
+    let unlisten: (() => void) | undefined;
+    void (async () => {
+      try {
+        const current = getCurrentWindow();
+        win = current;
+        maximized = await current.isMaximized();
+        unlisten = await current.onResized(async () => {
+          maximized = await current.isMaximized();
+        });
+      } catch {
+        // Not running under Tauri; keep the default controls inert.
+      }
+    })();
+    return () => unlisten?.();
+  });
+
+  function startDrag(event: MouseEvent) {
+    if ((event.target as HTMLElement).closest("button")) return;
+    void win?.startDragging();
+  }
+</script>
+
+<div class="hub-shell" class:maximized>
+  <aside class="hub-sidebar">
+    <div class="hub-brand">
+      <div class="hub-brand-name">kurobar</div>
+      <div class="hub-brand-sub">Intent surface</div>
+    </div>
+
+    <div class="hub-nav-caption">Workspace</div>
+    {#each workspace as item (item.id)}
+      <button
+        type="button"
+        class="hub-nav-item"
+        class:active={active === item.id}
+        onclick={() => (active = item.id)}
+      >
+        <span class="hub-nav-icon"><Icon name={item.icon} size={14} /></span>
+        {item.label}
+      </button>
+    {/each}
+
+    <div class="hub-nav-caption">System</div>
+    {#each system as item (item.id)}
+      <button
+        type="button"
+        class="hub-nav-item"
+        class:active={active === item.id}
+        onclick={() => (active = item.id)}
+      >
+        <span class="hub-nav-icon"><Icon name={item.icon} size={14} /></span>
+        {item.label}
+      </button>
+    {/each}
+
+    <div class="hub-sidebar-spacer"></div>
+    <div class="hub-sidebar-footer">v0.1</div>
+  </aside>
+
+  <div class="hub-main">
+    <div class="hub-titlebar" onmousedown={startDrag} role="presentation">
+      <span class="hub-titlebar-title">KuroBar — {titles[active]}</span>
+      <div class="hub-window-controls">
+        <button
+          type="button"
+          class="hub-window-btn"
+          aria-label="Minimize"
+          title="Minimize"
+          onclick={() => void win?.minimize()}
+        >&#x2013;</button>
+        <button
+          type="button"
+          class="hub-window-btn"
+          aria-label={maximized ? "Restore" : "Maximize"}
+          title={maximized ? "Restore" : "Maximize"}
+          onclick={() => void win?.toggleMaximize()}
+        >{maximized ? "❏" : "□"}</button>
+        <button
+          type="button"
+          class="hub-window-btn close"
+          aria-label="Close"
+          title="Close"
+          onclick={() => void win?.close()}
+        >&#x00d7;</button>
+      </div>
+    </div>
+
+    <div class="hub-scroll">
+      <div class="hub-content">
+        {#if active === "console"}
+          <ConsolePage onNavigate={(page) => (active = page)} />
+        {:else if active === "notes"}
+          <NotesPage />
+        {:else if active === "reminders"}
+          <RemindersPage />
+        {:else}
+          <SettingsPage />
+        {/if}
+      </div>
+    </div>
+  </div>
+</div>

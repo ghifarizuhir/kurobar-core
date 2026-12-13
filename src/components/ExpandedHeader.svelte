@@ -1,5 +1,6 @@
 <script lang="ts">
   import Icon, { type IconName } from "./Icon.svelte";
+  import { openHub } from "../hub/api";
 
   export type ActiveTool = "home" | "media" | "notes" | "reminders" | "ai" | "settings";
 
@@ -8,9 +9,10 @@
     dateLabel: string;
     activeTool: ActiveTool;
     onSelectTool: (tool: ActiveTool) => void;
+    onOpenHub?: () => void;
   }
 
-  let { clock, dateLabel, activeTool, onSelectTool }: Props = $props();
+  let { clock, dateLabel, activeTool, onSelectTool, onOpenHub }: Props = $props();
 
   const tools: { id: Exclude<ActiveTool, "home">; icon: IconName; label: string }[] = [
     { id: "media", icon: "music", label: "Media" },
@@ -31,6 +33,19 @@
   </button>
 
   <nav class="tool-bar" aria-label="Notch Tools">
+    <button
+      type="button"
+      class="icon-btn hub-open"
+      aria-label="Open Hub"
+      title="Open Hub"
+      onclick={(event) => {
+        event.stopPropagation();
+        void openHub();
+        onOpenHub?.();
+      }}
+    >
+      Hub
+    </button>
     {#each tools as tool (tool.id)}
       <button
         type="button"
@@ -103,5 +118,13 @@
 
   .icon-btn:active {
     transform: scale(0.86);
+  }
+
+  .hub-open {
+    width: auto;
+    padding: 0 8px;
+    font-size: 10px;
+    font-weight: 600;
+    letter-spacing: 0.02em;
   }
 </style>

@@ -12,6 +12,7 @@
     dateLabel: string;
     activeTool: ActiveTool;
     onSelectTool: (tool: ActiveTool) => void;
+    onOpenHub?: () => void;
     battery: BatterySnapshot;
     bluetooth: BluetoothDevice[];
     volume: VolumeSnapshot;
@@ -27,6 +28,7 @@
     dateLabel,
     activeTool,
     onSelectTool,
+    onOpenHub,
     battery,
     bluetooth,
     volume,
@@ -40,7 +42,7 @@
 
 <div class="expanded-shell" class:collapsing>
   <div class="shell-chrome">
-    <ExpandedHeader {clock} {dateLabel} {activeTool} {onSelectTool} />
+    <ExpandedHeader {clock} {dateLabel} {activeTool} {onSelectTool} {onOpenHub} />
   </div>
 
   <div class="main-stage">

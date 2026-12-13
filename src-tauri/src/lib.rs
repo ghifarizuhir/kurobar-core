@@ -1,5 +1,6 @@
 pub mod ai_usage;
 pub mod config;
+pub mod hub;
 pub mod platform;
 pub mod storage;
 pub mod voice;
@@ -71,6 +72,7 @@ pub fn run() {
             voice::voice_submit_prompt,
             config::get_settings,
             config::save_settings,
+            hub::open_hub,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
