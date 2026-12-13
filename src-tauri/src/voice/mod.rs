@@ -1,3 +1,5 @@
+#![allow(clippy::items_after_test_module)]
+
 use crate::ai_usage;
 use crate::platform::PlatformState;
 use crate::storage::{self, StorageState};

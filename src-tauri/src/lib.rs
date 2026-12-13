@@ -30,6 +30,7 @@ pub fn run() {
         .setup(|app| {
             let app_data = resolve_data_dir(app.handle());
             let _ = std::fs::create_dir_all(&app_data);
+            sync::secure::install(&app_data);
             let db_path = app_data.join("notch.db");
             let conn =
                 storage::init_connection(&db_path).expect("failed to initialize SQLite storage");

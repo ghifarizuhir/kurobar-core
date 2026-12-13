@@ -39,6 +39,7 @@ export interface SyncStatusView {
   pending_outbox: number;
   last_sync_at: number | null;
   error: string | null;
+  protection?: string | null;
 }
 
 export interface PairingStartView {

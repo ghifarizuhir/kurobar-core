@@ -8,7 +8,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tauri::{AppHandle, Emitter, Manager};
 
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, Default)]
 pub struct MediaSnapshot {
     pub has_media: bool,
     pub playing: bool,
@@ -20,23 +20,6 @@ pub struct MediaSnapshot {
     pub duration_secs: u64,
     pub shuffle: bool,
     pub repeat: bool,
-}
-
-impl Default for MediaSnapshot {
-    fn default() -> Self {
-        Self {
-            has_media: false,
-            playing: false,
-            title: String::new(),
-            artist: String::new(),
-            source_app: String::new(),
-            art_url: String::new(),
-            position_secs: 0,
-            duration_secs: 0,
-            shuffle: false,
-            repeat: false,
-        }
-    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -186,7 +169,7 @@ pub fn spawn_platform_watcher(app: AppHandle) {
             let provider = Arc::clone(&state.provider);
 
             // Full snapshot on initial tick and every 8th tick (1200ms) for media/battery/bluetooth
-            if prev.is_none() || tick_count % 8 == 0 {
+            if prev.is_none() || tick_count.is_multiple_of(8) {
                 let current = tokio::task::spawn_blocking(move || provider.get_snapshot())
                     .await
                     .unwrap_or_default();

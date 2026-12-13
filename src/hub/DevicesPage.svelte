@@ -225,6 +225,19 @@
     if (!value) return "—";
     return value.length > 18 ? `${value.slice(0, 12)}…${value.slice(-4)}` : value;
   }
+
+  function protectionLabel(value: string | null | undefined): string {
+    switch (value) {
+      case "os-keyring":
+        return "OS keyring";
+      case "device-key-file":
+        return "Device key file";
+      case "android-keystore":
+        return "Android Keystore";
+      default:
+        return "Plaintext file";
+    }
+  }
 </script>
 
 <div class="hub-page-head">
@@ -352,6 +365,10 @@
       <div>
         <div class="hub-setting-label">Cursor</div>
         <div class="sync-value">{status.cursor}</div>
+      </div>
+      <div>
+        <div class="hub-setting-label">Key storage</div>
+        <div class="sync-value">{protectionLabel(status.protection)}</div>
       </div>
     </div>
     {#if status.error}

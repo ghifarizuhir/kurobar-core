@@ -1,6 +1,7 @@
 //! Tauri adapter around the shared `kurobar-client` crate.
 
 pub mod presence;
+pub mod secure;
 
 pub use kurobar_client::{client, config, engine, pairing};
 
@@ -99,6 +100,7 @@ pub fn spawn_sync_loop(app: AppHandle) {
                 status.device_name = Some(device_name);
                 status.cursor = cursor;
                 status.pending_outbox = pending;
+                status.protection = kurobar_client::config::protection_label().map(str::to_string);
             });
 
             match engine.sync_once().await {
@@ -164,6 +166,7 @@ fn refresh_status_fields(app: &AppHandle, state: &SyncState, config: &SyncConfig
         status.device_name = Some(config.device_name.clone());
         status.cursor = cursor;
         status.pending_outbox = pending;
+        status.protection = kurobar_client::config::protection_label().map(str::to_string);
     });
 }
 

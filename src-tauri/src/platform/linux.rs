@@ -14,6 +14,12 @@ impl LinuxProvider {
     }
 }
 
+impl Default for LinuxProvider {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 fn run_cmd(bin: &str, args: &[&str]) -> Option<String> {
     let out = Command::new(bin).args(args).output().ok()?;
     if !out.status.success() {
