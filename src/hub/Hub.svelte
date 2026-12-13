@@ -2,7 +2,7 @@
   import { onMount } from "svelte";
   import { getCurrentWindow } from "@tauri-apps/api/window";
   import Icon, { type IconName } from "../components/Icon.svelte";
-  import appIcon from "../../src-tauri/icons/128x128.png";
+  import appIcon from "./kurobar-mark.svg";
   import type { HubPage } from "./types";
   import ConsolePage from "./ConsolePage.svelte";
   import NotesPage from "./NotesPage.svelte";
