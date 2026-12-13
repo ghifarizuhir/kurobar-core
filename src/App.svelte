@@ -51,9 +51,11 @@
   let reminders = $state<ReminderItem[]>([]);
   let dueBanner = $state<ReminderItem | null>(null);
   let dueQueue = $state<ReminderItem[]>([]);
+  let bannerError = $state("");
   let aiTools = $state<AiToolQuota[]>([]);
   let theme = $state<"classic" | "instrument">("classic");
   let aiQuotaAlerts = $state(true);
+  let hasOpenrouterKey = $state(true);
   let miniMode = $state(false);
   let miniLookX = $state(0);
   let miniLookY = $state(0);
@@ -222,6 +224,7 @@
       if (dueBanner) {
         dueQueue = [dueBanner, ...dueQueue];
         dueBanner = null;
+        bannerError = "";
       }
       if (notchState === "media") {
         activeTool = "media";
@@ -280,6 +283,7 @@
       transientTimer = null;
     }
     peekData = null;
+    bannerError = "";
     dueBanner = item;
     notchState = "task";
   }
@@ -372,10 +376,12 @@
 
   async function handleBannerOk() {
     if (!dueBanner) return;
+    bannerError = "";
     const id = dueBanner.id;
     try {
       await safeInvoke("dismiss_reminder", { id });
     } catch {
+      bannerError = "Couldn't save — try again.";
       return;
     }
     reminders = reminders.filter((r) => r.id !== id);
@@ -386,9 +392,11 @@
 
   async function handleBannerSnooze() {
     if (!dueBanner) return;
+    bannerError = "";
     try {
       await safeInvoke("snooze_reminder", { id: dueBanner.id });
     } catch {
+      bannerError = "Couldn't save — try again.";
       return;
     }
     try {
@@ -400,6 +408,27 @@
     dueBanner = null;
     showNextDue();
     if (!dueBanner && notchState === "task") notchState = restingState();
+  }
+
+  function askAgent() {
+    inputFocused = false;
+    if (!hasOpenrouterKey) {
+      activeTool = "settings";
+      return;
+    }
+    activeTool = "home";
+    autoListenNonce += 1;
+  }
+
+  function openVoiceSettings() {
+    inputFocused = false;
+    activeTool = "settings";
+  }
+
+  function openHubNotes() {
+    void openHub("notes");
+    notchState = restingState();
+    showNextDue();
   }
 
   updateClock();
@@ -420,6 +449,7 @@
       if (cfg) {
         applyTheme(cfg.theme);
         aiQuotaAlerts = cfg.ai_quota_alerts;
+        hasOpenrouterKey = cfg.has_openrouter_key;
       }
     } catch {
       // Ignore; listeners still need to register below.
@@ -514,6 +544,7 @@
       <TaskBanner
         title={dueBanner.title}
         subtitle={`Reminder · ${dueBanner.formatted_due}`}
+        error={bannerError}
         onPrimary={handleBannerOk}
         onSecondary={handleBannerSnooze}
       />
@@ -547,21 +578,15 @@
           {#if activeTool === "notes"}
             <NotesPanel
               onFocusChange={(f) => (inputFocused = f)}
-              onAskAgent={() => {
-                inputFocused = false;
-                activeTool = "home";
-                autoListenNonce += 1;
-              }}
+              onAskAgent={askAgent}
+              voiceAvailable={hasOpenrouterKey}
             />
           {:else if activeTool === "reminders"}
             <RemindersPanel
               {reminders}
               onRemindersChange={(list) => (reminders = list)}
-              onAskAgent={() => {
-                inputFocused = false;
-                activeTool = "home";
-                autoListenNonce += 1;
-              }}
+              onAskAgent={askAgent}
+              voiceAvailable={hasOpenrouterKey}
             />
           {:else if activeTool === "ai"}
             <AiUsagePanel tools={aiTools} />
@@ -572,6 +597,7 @@
               {miniMode}
               onThemeChange={applyTheme}
               onAlertsChange={(enabled) => (aiQuotaAlerts = enabled)}
+              onKeyChange={(hasKey) => (hasOpenrouterKey = hasKey)}
               onToggleMini={() => {
                 miniMode = !miniMode;
               }}
@@ -587,6 +613,9 @@
             <VoiceStage
               active={notchState === "expanded" && activeTool === "home"}
               {autoListenNonce}
+              {hasOpenrouterKey}
+              onAddKey={openVoiceSettings}
+              onTypeInstead={openHubNotes}
               onAutoListenConsumed={() => (autoListenNonce = 0)}
               onDataMutated={async () => {
                 const list = await safeInvoke<ReminderItem[]>("list_reminders");

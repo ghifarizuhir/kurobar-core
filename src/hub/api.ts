@@ -2,6 +2,7 @@ import { safeInvoke } from "kurobar-ui";
 import type {
   DeviceView,
   HubNoteItem,
+  HubPage,
   HubReminderItem,
   HubSettingsView,
   JoinStartView,
@@ -91,8 +92,8 @@ export async function persistSettings(input: {
   );
 }
 
-export async function openHub(): Promise<void> {
-  await safeInvoke("open_hub");
+export async function openHub(page?: HubPage): Promise<void> {
+  await safeInvoke("open_hub", { page: page ?? null });
 }
 
 export async function fetchSyncStatus(): Promise<SyncStatusView> {

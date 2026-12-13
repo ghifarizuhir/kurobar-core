@@ -1,6 +1,7 @@
 [package]
 name = "kurobar"
 version = "0.1.0"
+default-run = "kurobar"
 description = "Lightweight desktop overlay with 2.5D Voice AI Companion for Windows and Linux"
 authors = ["kurobar"]
 edition = "2021"

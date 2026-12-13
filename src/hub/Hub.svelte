@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onMount } from "svelte";
   import { getCurrentWindow } from "@tauri-apps/api/window";
-  import { Icon, type IconName } from "kurobar-ui";
+  import { Icon, safeListen, type IconName } from "kurobar-ui";
   import appIcon from "./kurobar-mark.svg";
   import type { HubPage } from "./types";
   import ConsolePage from "./ConsolePage.svelte";
@@ -39,9 +39,22 @@
     settings: "Settings",
   };
 
+  const hubPages: HubPage[] = ["console", "notes", "reminders", "devices", "settings"];
+
+  function isHubPage(value: string | null): value is HubPage {
+    return value !== null && hubPages.includes(value as HubPage);
+  }
+
   onMount(() => {
+    const requested = new URLSearchParams(window.location.search).get("page");
+    if (isHubPage(requested)) active = requested;
+
     let unlisten: (() => void) | undefined;
+    let unlistenNavigate: (() => void) | undefined;
     void (async () => {
+      unlistenNavigate = await safeListen<string>("hub-navigate", (page) => {
+        if (isHubPage(page)) active = page;
+      });
       try {
         const current = getCurrentWindow();
         win = current;
@@ -53,7 +66,10 @@
         // Not running under Tauri; keep the default controls inert.
       }
     })();
-    return () => unlisten?.();
+    return () => {
+      unlisten?.();
+      unlistenNavigate?.();
+    };
   });
 
   function startDrag(event: MouseEvent) {
