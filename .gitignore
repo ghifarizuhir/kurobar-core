@@ -25,5 +25,6 @@ Thumbs.db
 # Local agent, skill, and review tooling
 /.agents/
 /.claude/settings.local.json
+/.claude/skills/
 /.impeccable/
 /skills-lock.json
