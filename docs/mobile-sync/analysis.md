@@ -1,15 +1,16 @@
 # Analisis: KuroBar Mobile + Relay Sync
 
 **Tanggal:** 13 Desember 2026  
-**Status:** Analisis pra-desain — Iterasi 0–6 dan 7a sudah dieksekusi  
+**Status:** Analisis pra-desain — Iterasi 0–7b sudah dieksekusi  
 **Ruang lingkup:** sinkronisasi Notes/Reminders, mirror status notch, remote control, aplikasi Android, relay  
 **Basis kode:** `angernotch` (monorepo arsip; identik dengan `kurobar-core` sebelum split)
 
-> **Iterasi 0–6 dan 7a selesai.** Relay echo/APK, data model local-first,
-> relay v1, sync runtime desktop, shared `kurobar-sync`, mobile shell, pairing +
-> sync dua arah, live notch status + remote media/volume, serta key rotation +
-> revoke cleanup sudah terverifikasi. Bukti ada di laporan tiap iterasi;
-> scanner QR kamera masih menunggu perangkat nyata.
+> **Iterasi 0–7b selesai.** Relay echo/APK, data model local-first, relay v1,
+> sync runtime desktop, shared `kurobar-sync`, mobile shell, pairing + sync dua
+> arah, live notch status + remote media/volume, key rotation + revoke cleanup,
+> OS keyring/Android Keystore, dan background sync sudah terverifikasi. Bukti
+> ada di laporan tiap iterasi; scanner QR kamera dan release masih menunggu
+> Iterasi 8.
 
 > **Catatan repo.** Analisis ini ditulis saat kode masih berada di monorepo
 > `angernotch` (identik dengan `kurobar-core` sebelum split). Implementasi

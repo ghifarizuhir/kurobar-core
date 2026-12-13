@@ -87,8 +87,11 @@ Start the relay first (see `kurobar-relay/README.md`), then open the Hub and
 create a space or join with a pairing URI. The default dev relay is
 `http://127.0.0.1:8787`.
 
-Sync stores keys in `sync.json` (0600) inside the app-data directory. Use
-`KUROBAR_DATA_DIR` to isolate instances.
+Sync stores keys in a `sync.json` sealed with a random key in the OS keyring
+(Secret Service on Linux, Credential Manager on Windows), written 0600 with an
+atomic replace. If the keyring is unavailable on a fresh install, a 0600
+`sync.key` device file is used instead; an existing sealed config is never
+re-keyed silently. Use `KUROBAR_DATA_DIR` to isolate instances.
 
 Sync uses the shared `../kurobar-sync` crates: `kurobar-protocol` for wire types
 and crypto, `kurobar-store` for SQLite/outbox, and `kurobar-client` for the

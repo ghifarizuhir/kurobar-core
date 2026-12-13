@@ -1,7 +1,7 @@
 # Mobile Sync — Session State (handoff)
 
 **Tanggal:** 13 Desember 2026  
-**Status:** Iterasi 0–6 dan 7a selesai. Sisa 7b dan 8.  
+**Status:** Iterasi 0–7b selesai. Sisa Iterasi 8 (release).  
 **Tujuan dokumen:** titik pulih setelah session compaction. Baca ini dulu sebelum
 melanjutkan; dokumen ini menggantikan ketergantungan pada riwayat chat.
 
@@ -19,10 +19,10 @@ melanjutkan; dokumen ini menggantikan ketergantungan pada riwayat chat.
 | 5 | ✅ | Shared `kurobar-client`, mobile pairing + sync dua arah, devices/revoke |
 | 6 | ✅ | Presence terenkripsi, live notch card, remote media/volume, E2E nyata |
 | 7a | ✅ | Key rotation/epoch, pairing epoch, revoke cleanup, rate limit |
-| 7b | ⏳ | Keyring/Keystore, background sync, Android 13, recovery UX |
+| 7b | ✅ | Keyring/Keystore, WorkManager, Android 13+, recovery UX |
 | 8 | ⏳ | Release: signing, CI, crash reporting, onboarding, distribusi |
 
-Estimasi sisa: 2–3 minggu part-time.
+Estimasi sisa: 1–2 minggu part-time.
 
 ---
 
@@ -73,6 +73,8 @@ Relay:
 Mobile:
   Home/Notes/Reminders/Settings + Live from Desktop card
   sync loop 3 detik; remote loop 2 detik
+  WorkManager 15 menit + one-time setelah background
+  sync.json sealed oleh Android Keystore; recovery UX di Settings
   commands sealed dengan space key, target device desktop
 ```
 
@@ -98,10 +100,14 @@ Mobile:
 ### Mobile
 - `src-tauri/src/sync.rs`: pairing/sync/device command.
 - `src-tauri/src/remote.rs`: poll status 2 detik, `notch_command`, optimistic.
+- `src-tauri/src/secure.rs` + Kotlin `KeystoreHelper`: AES-256-GCM di
+  AndroidKeyStore, JNI dari `SyncNative.installKeystore`.
+- `src-tauri/src/bridge.rs` + Kotlin `SyncWorker`: sync tanpa UI lewat
+  WorkManager; `SYNC_LOCK` proses-wide.
 - `src/lib/remote.ts`: store `remoteStatus`; Home card.
 - Kontrol: play/pause, prev, next, volume slider, mute.
 - Stale jika `updated_at` > 8 detik; kontrol disable.
-- QR kamera masih belum ada; background sync belum ada.
+- QR kamera masih belum ada.
 
 ---
 
@@ -110,12 +116,12 @@ Mobile:
 ```bash
 # shared
 cd kurobar-sync
-cargo test --workspace            # 31 passed
+cargo test --workspace            # 32 passed
 cargo clippy --workspace --all-targets -- -D warnings
 
 # core
 cd kurobar-core
-cargo test --manifest-path src-tauri/Cargo.toml --offline   # 20 passed
+cargo test --manifest-path src-tauri/Cargo.toml --offline   # 21 passed + 1 ignored
 npm run check                     # 0 errors/warnings
 npm run build
 cargo build --manifest-path src-tauri/Cargo.toml --bin kurobar --offline
@@ -140,41 +146,64 @@ Iterasi 6 E2E:
 - Desktop nyata (MPRIS stub + PipeWire) ↔ phone: play, volume 39%, mute.
 - Bukti: `docs/mobile-sync/evidence/iteration6-*`.
 
+Iterasi 7b E2E:
+- API 30: `sync.json` sealed, WorkManager worker menarik note tanpa UI dan
+  memposting notifikasi; revoke → 403, reset pairing, re-pair berhasil.
+- API 35: permission prompt `POST_NOTIFICATIONS`, test notification, pairing +
+  6 notes, Keystore.
+- Bukti: `docs/mobile-sync/evidence/iteration7b-*`.
+
 ---
 
-## 5. Iterasi 7b — next task list
+## 5. Iterasi 7b — selesai
 
-Tujuan: platform hardening sebelum release.
+**Key storage**
+- `kurobar-client::config::ConfigProtector` + `CONFIG_MAGIC`; file sealed
+  0600, atomic replace, migrasi otomatis dari plaintext.
+- Desktop `sync/secure.rs`: OS keyring (Secret Service/Credential Manager),
+  XChaCha20-Poly1305, fallback `sync.key` 0600 hanya bila belum ada config.
+- Android `secure.rs` + `KeystoreHelper.kt`: AES-256-GCM di AndroidKeyStore,
+  alias `kurobar-sync-config-v1`; key tidak pernah masuk Rust.
+- Status sync membawa `protection` dan ditampilkan di Settings/Hub.
 
-1. **Key storage**
-   - Desktop: OS keyring (Secret Service/Credential Manager).
-   - Android: Keystore membungkus `sync.json` (AES-GCM via Kotlin/JNI).
-   - Migrasi otomatis dari file plaintext 0600.
-2. **Background sync mobile**
-   - WorkManager periodic + opsi foreground service.
-   - Sync singkat tanpa UI (JNI ke `SyncEngine`), Doze/backoff.
-3. **Android 13+**
-   - Uji runtime notification permission di API 33+.
-4. **Recovery UX**
-   - Jelaskan konsekuensi unpair/re-pair; tombol reset yang aman.
-5. **Audit/rate limit**
-   - Pertimbangkan rate limit terdistribusi (bukan in-memory).
-   - Audit log minimal tanpa ciphertext.
+**Background sync**
+- `SyncWorker` + `SyncScheduler`: periodic 15 menit, network constraint,
+  exponential backoff, one-time 60 detik setelah onStop.
+- `SyncNative.syncOnce` menjalankan `SyncEngine` tanpa UI, mendukung
+  `ok`/`unpaired`/`error`; notifikasi low priority bila ada update.
+- `SYNC_LOCK` mencegah worker dan loop foreground bertabrakan.
+- API 33+ memeriksa `POST_NOTIFICATIONS`; manifest sudah mendeklarasikannya.
+
+**Recovery UX**
+- Kartu revoked + tombol reset pairing.
+- Konfirmasi unpair inline yang menjelaskan konsekuensinya.
+- Bagian Recovery: revoked phone, unpair, lost device.
+- Setelah unpair, device id berputar dan `sync.json` dihapus; re-pair berhasil.
+
+**Batasan**
+- Foreground service tidak ditambahkan.
+- Reminder yang tiba lewat background sync baru dijadwalkan saat app dibuka.
+- Periodic work minimum 15 menit; Doze bisa menunda.
+- API 35 dipakai untuk permission + foreground/Keystore; worker end-to-end
+  diverifikasi di API 30.
+- APK masih debug (~293 MB).
 
 ---
 
 ## 6. Keputusan/risiko yang masih terbuka
 
-- **Key storage:** `sync.json` plaintext 0600; keyring/Keystore belum.
+- **Key storage:** desktop keyring/Android Keystore sudah; fallback desktop
+  `sync.key` 0600 bila keyring tidak tersedia.
 - **Rate limit:** in-memory per relay instance; belum terdistribusi.
 - **Transport presence:** polling 2 detik; belum push WS/SSE.
 - **Command retention:** 24 jam; belum ada ack eksplisit per command.
 - **Satu desktop:** status terbaru menang jika ada beberapa desktop.
 - **Media UI:** artwork, scrub/seek, shuffle/repeat belum tampil.
-- **Background sync:** belum ada WorkManager/foreground service.
+- **Background sync:** WorkManager sudah; foreground service belum.
+- **Reminder background:** alarm lokal baru dijadwalkan saat app dibuka.
 - **QR kamera:** pairing mobile masih paste link.
-- **Android 13+ notification permission:** belum diuji.
-- **`sync.json` 0600** dan APK debug ~290 MB.
+- **Android 13+ notification permission:** sudah diuji di API 35.
+- **APK debug** ~293 MB.
 
 ---
 

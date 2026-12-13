@@ -1,0 +1,97 @@
+Iteration 7b — platform hardening evidence
+
+Environment
+- Shared crates: kurobar-sync 45b4161 + working tree (config protector).
+- Desktop: Linux, gnome-keyring-daemon active, DBUS session at
+  unix:path=/run/user/1000/bus.
+- Relay + PostgreSQL migrations 0001..0005.
+- Android API 30 AOSP (kurobar_aosp) and API 35 google_apis
+  (kurobar_api35), debug APK.
+- Final APK: src-tauri/gen/android/app/build/outputs/apk/universal/debug/
+  app-universal-debug.apk, 293 MB.
+
+Shared config sealing
+- kurobar-client tests: 9 passed; protocol 12; store 11.
+- New test `sealed_config_round_trip_and_migration` covers:
+  - save_with(Some(protector)) writes CONFIG_MAGIC;
+  - ciphertext does not contain `spc_demo`;
+  - load_with decrypts the original secrets;
+  - a legacy plaintext file is migrated to sealed on load;
+  - load_with(None) refuses the sealed file.
+- File writes are atomic (`sync.json.tmp` -> `sync.json`) with 0600.
+
+Desktop keyring
+- `cargo test --manifest-path src-tauri/Cargo.toml --offline keyring_round_trip
+  -- --ignored --nocapture`
+  => `test result: ok. 1 passed; 0 failed; 0 ignored`
+- Keyring service `kurobar-sync`, user `config-protector-v1`; label
+  `os-keyring`.
+- `file_key_is_created_when_requested` covers the fallback key file and 0600.
+- Desktop status exposes protection in Hub -> Devices & Sync.
+
+Android Keystore
+- MainActivity calls SyncNative.installKeystore() before super.onCreate.
+- KeystoreHelper uses AndroidKeyStore AES-256-GCM alias
+  `kurobar-sync-config-v1`; ciphertext is IV||ciphertext.
+- After pairing on API 30:
+  - `run-as app.kurobar.mobile ls -l sync.json`
+    `-rw------- ... 734 ... sync.json`
+  - first bytes: `4b 55 52 4f 42 41 52 2d 53 59 4e 43 2d 31 0a`
+    (`KUROBAR-SYNC-1\n`)
+  - `b'spc_' in file` = False, `b'ed25519_secret' in file` = False.
+- Settings showed `Key storage  Android Keystore`.
+- Config survived force-stop, APK reinstall (-r), and final APK update.
+- API 35 pairing:
+  - `sync.json` first bytes `KUROBAR-SYNC-1`, 824 bytes.
+  - 6 notes pulled from the host.
+
+Background sync (API 30, UI process killed)
+- WorkManager log:
+  12-13 21:25:22.912 WM-WorkerWrapper: Starting work for
+    app.kurobar.mobile.SyncWorker
+  12-13 21:25:23.060 KuroBarSync: report={"applied":1,"pulled":1,"pushed":0,
+    "status":"ok","updated":["note"]}
+  12-13 21:25:23.068 KuroBarSync: notification posted: 1 updates
+  12-13 21:25:23.070 WM-WorkerWrapper: Worker result SUCCESS
+- `run-as ... sqlite3 notch.db 'SELECT id, content FROM note_items'`
+  before: 3 rows; after the worker: `4|workmanager notify 7b`.
+  The UI was not opened between the note push and the query.
+- `dumpsys notification`:
+  `NotificationRecord(... pkg=app.kurobar.mobile ... id=7001 ...
+   channel=kurobar-background-sync ... title=KuroBar synced)`
+- Worker path uses `applicationContext.dataDir`; an earlier build that appended
+  the application id returned `unpaired` and was fixed.
+- One-time work is scheduled 60s after onStop; periodic work is 15 min with
+  network constraint and exponential backoff.
+
+Android 13+ notification permission
+- API 35 AVD booted with 1536 MB (google_apis x86_64), wm 720x1280 @ 320dpi.
+- Settings -> Enable notifications showed the system dialog
+  “Allow kurobar-mobile to send you notifications?”.
+- Tapped Allow; `POST_NOTIFICATIONS` is declared in the manifest.
+- Test notification in dumpsys:
+  `NotificationRecord(... pkg=app.kurobar.mobile ... id=424242 ...
+   android.title=String (KuroBar test))`.
+- Pairing on API 35 approved with SAS, Keystore sealing, and 6 notes synced.
+- `KuroBar synced` background notification on API 35 was not waited for before
+  the emulator was restarted; API 30 covers the worker end-to-end.
+
+Recovery UX
+- Revoked phone: Settings shows
+  `Sync: relay error 403 Forbidden: device is revoked`, a highlighted
+  “This phone was revoked” card, and “Reset pairing”.
+- The screenshot was recaptured by setting `devices.revoked_at` directly after
+  the host harness directory was lost; the host revoke API + key rotation path
+  was exercised earlier in this iteration and in 7a.
+- Reset pairing -> inline warning -> unpair: `sync.json` removed, cursor reset,
+  device id rotated.
+- Re-pair with a new host link succeeded; Settings returned to synced.
+- Recovery section documents revoked/unpair/lost-device consequences.
+
+Screenshots
+- iteration7b-keystore-settings.png
+- iteration7b-unpair-warning.png
+- iteration7b-recovery.png
+- iteration7b-revoked.png
+- iteration7b-android15-permission.png
+- iteration7b-android15-paired.png

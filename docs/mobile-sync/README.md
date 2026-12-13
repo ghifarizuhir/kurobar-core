@@ -21,6 +21,8 @@ Dokumen perjalanan mobile + relay.
   notch card, remote media/volume, harness and real-desktop e2e.
 - [iteration-7a-report.md](iteration-7a-report.md) — epoch key rotation,
   pairing after rotation, revoke cleanup, rate limits, recovery.
+- [iteration-7b-report.md](iteration-7b-report.md) — OS keyring/Android Keystore,
+  WorkManager background sync, Android 13+ permission, recovery UI.
 - [evidence/](evidence/) — screenshot dan log verifikasi.
 
 Repo implementasi:
