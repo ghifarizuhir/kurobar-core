@@ -282,3 +282,11 @@ Commit Iterasi 7a:
 - `kurobar-core` `14612a7` — laporan, evidence, handoff.
 - `kurobar-mobile` `33e3e93` — refresh keys, rotate on revoke.
 - `angernotch` `f0c48af` — salinan docs/evidence.
+
+Commit Iterasi 7b:
+
+- `kurobar-sync` `5dcf0a1` — `ConfigProtector`, sealed config, migrasi.
+- `kurobar-core` `a2acc4f` — OS keyring desktop, status protection, Hub UI.
+- `kurobar-mobile` `675fb29` — Android Keystore, WorkManager, recovery UX.
+- `kurobar-core` `5d9735e` — laporan, evidence, handoff.
+- `angernotch` — salinan docs/evidence (diisi setelah commit).
