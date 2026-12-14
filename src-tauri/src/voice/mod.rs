@@ -199,6 +199,28 @@ fn kill_child_slot(slot: &Arc<Mutex<Option<Child>>>) {
     }
 }
 
+fn cancel_recording(runtime: &VoiceRuntime) {
+    runtime.cancelled.store(true, Ordering::SeqCst);
+    kill_child_slot(&runtime.rec_process);
+    kill_child_slot(&runtime.tts_process);
+    #[cfg(target_os = "windows")]
+    {
+        let _ = win_mci::cmd("close notchmic");
+    }
+    #[cfg(target_os = "linux")]
+    {
+        let _ = Command::new("spd-say").arg("-C").status();
+    }
+    let capture = runtime
+        .rec_path
+        .lock()
+        .ok()
+        .and_then(|mut guard| guard.take());
+    if let Some(path) = capture {
+        let _ = std::fs::remove_file(path);
+    }
+}
+
 fn stop_recording_gracefully(slot: &Arc<Mutex<Option<Child>>>) {
     if let Ok(mut guard) = slot.lock() {
         if let Some(mut child) = guard.take() {
@@ -519,6 +541,13 @@ pub fn voice_start_listening(
 }
 
 #[tauri::command]
+pub fn voice_cancel(app: AppHandle, runtime: tauri::State<VoiceRuntime>) -> Result<(), String> {
+    cancel_recording(&runtime);
+    let _ = app.emit("voice-state", VoiceState::Idle);
+    Ok(())
+}
+
+#[tauri::command]
 pub fn voice_stop_barge_in(
     app: AppHandle,
     runtime: tauri::State<VoiceRuntime>,
@@ -792,6 +821,26 @@ mod tests {
         .unwrap();
         assert_eq!(ctx.intent, "query_context");
         assert_eq!(ctx.argument.as_deref(), Some("battery"));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn cancel_recording_kills_the_child_and_removes_the_capture() {
+        let runtime = VoiceRuntime::new(std::env::temp_dir());
+        let wav_path = std::env::temp_dir().join(format!(
+            "kurobar-cancel-test-{}.wav",
+            std::process::id()
+        ));
+        std::fs::write(&wav_path, b"partial capture").unwrap();
+        let child = Command::new("sleep").arg("30").spawn().unwrap();
+        *runtime.rec_process.lock().unwrap() = Some(child);
+        *runtime.rec_path.lock().unwrap() = Some(wav_path.clone());
+
+        cancel_recording(&runtime);
+
+        assert!(runtime.cancelled.load(Ordering::SeqCst));
+        assert!(runtime.rec_process.lock().unwrap().is_none());
+        assert!(!wav_path.exists(), "partial recording must be deleted");
     }
 }
 

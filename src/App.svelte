@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onDestroy, onMount } from "svelte";
+  import { onDestroy, onMount, tick } from "svelte";
   import {
     AiUsagePanel,
     ExpandedShell,
@@ -16,6 +16,7 @@
     VolumePeek,
     safeInvoke,
     safeListen,
+    setKeyboardMode,
     type ActiveTool,
     type AiToolQuota,
     type AppSettingsView,
@@ -47,6 +48,9 @@
   let activeTool = $state<ActiveTool>("home");
   let autoListenNonce = $state(0);
   let inputFocused = $state(false);
+  let keyboardMode = $state(false);
+  let hotkeyOpening = false;
+  let hotkeyOpeningTimer: ReturnType<typeof setTimeout> | null = null;
   let sliderDragging = $state(false);
   let reminders = $state<ReminderItem[]>([]);
   let dueBanner = $state<ReminderItem | null>(null);
@@ -213,6 +217,7 @@
   let unlistenPeek: (() => void) | null = null;
   let unlistenAi: (() => void) | null = null;
   let unlistenCursor: (() => void) | null = null;
+  let unlistenHotkey: (() => void) | null = null;
 
   function handleShellStateChange(next: NotchState) {
     if (next === "expanded") {
@@ -387,7 +392,10 @@
     reminders = reminders.filter((r) => r.id !== id);
     dueBanner = null;
     showNextDue();
-    if (!dueBanner && notchState === "task") notchState = restingState();
+    if (!dueBanner && notchState === "task") {
+      notchState = restingState();
+      if (keyboardMode) exitKeyboardMode();
+    }
   }
 
   async function handleBannerSnooze() {
@@ -407,7 +415,10 @@
     }
     dueBanner = null;
     showNextDue();
-    if (!dueBanner && notchState === "task") notchState = restingState();
+    if (!dueBanner && notchState === "task") {
+      notchState = restingState();
+      if (keyboardMode) exitKeyboardMode();
+    }
   }
 
   function askAgent() {
@@ -433,6 +444,76 @@
 
   updateClock();
   const clockInterval = setInterval(updateClock, 15_000);
+
+  function exitKeyboardMode() {
+    keyboardMode = false;
+    hotkeyOpening = false;
+    if (hotkeyOpeningTimer) {
+      clearTimeout(hotkeyOpeningTimer);
+      hotkeyOpeningTimer = null;
+    }
+    setKeyboardMode(false);
+    if (document.activeElement instanceof HTMLElement) {
+      document.activeElement.blur();
+    }
+    void safeInvoke("set_notch_focusable", { focusable: false });
+  }
+
+  function focusKeyboardTarget() {
+    if (!keyboardMode) return;
+    const selector =
+      dueBanner && notchState === "task"
+        ? ".task-banner .pill.primary"
+        : ".expanded-header .icon-btn[tabindex='0']";
+    document.querySelector<HTMLElement>(selector)?.focus();
+  }
+
+  async function handleHotkey() {
+    keyboardMode = true;
+    hotkeyOpening = true;
+    if (hotkeyOpeningTimer) clearTimeout(hotkeyOpeningTimer);
+    hotkeyOpeningTimer = setTimeout(() => {
+      hotkeyOpening = false;
+      hotkeyOpeningTimer = null;
+    }, 800);
+    setKeyboardMode(true);
+    await safeInvoke("set_notch_focusable", { focusable: true });
+    window.focus();
+
+    if (notchState !== "expanded" && notchState !== "task") {
+      notchState = "expanded";
+    }
+    await tick();
+    focusKeyboardTarget();
+    setTimeout(focusKeyboardTarget, 160);
+    setTimeout(focusKeyboardTarget, 420);
+  }
+
+  function handleGlobalKey(event: KeyboardEvent) {
+    if (event.key !== "Escape" || event.defaultPrevented) return;
+    if (inputFocused) return;
+    if (notchState === "task") {
+      event.preventDefault();
+      exitKeyboardMode();
+      return;
+    }
+    if (notchState !== "expanded") return;
+    event.preventDefault();
+    exitKeyboardMode();
+    notchState = restingState();
+    showNextDue();
+  }
+
+  function handleWindowBlur() {
+    if (!keyboardMode || hotkeyOpening) return;
+    keyboardMode = false;
+    setKeyboardMode(false);
+    void safeInvoke("set_notch_focusable", { focusable: false });
+    if (notchState === "expanded") {
+      notchState = restingState();
+      showNextDue();
+    }
+  }
 
   onMount(async () => {
     try {
@@ -501,24 +582,31 @@
       miniLookX = pt.x;
       miniLookY = pt.y;
     });
+    unlistenHotkey = await safeListen("notch-hotkey", () => void handleHotkey());
+    window.addEventListener("keydown", handleGlobalKey);
+    window.addEventListener("blur", handleWindowBlur);
   });
 
   onDestroy(() => {
     clearInterval(clockInterval);
     if (transientTimer) clearTimeout(transientTimer);
     if (collapseTimer) clearTimeout(collapseTimer);
+    if (hotkeyOpeningTimer) clearTimeout(hotkeyOpeningTimer);
     unlistenDue?.();
     unlistenOs?.();
     unlistenPeek?.();
     unlistenAi?.();
     unlistenCursor?.();
+    unlistenHotkey?.();
+    window.removeEventListener("keydown", handleGlobalKey);
+    window.removeEventListener("blur", handleWindowBlur);
   });
 </script>
 
 <main>
   <NotchShell
     {notchState}
-    pauseCollapse={inputFocused || sliderDragging}
+    pauseCollapse={inputFocused || sliderDragging || keyboardMode}
     backgroundStyle={activeWash}
     onStateChange={handleShellStateChange}
   >
@@ -553,6 +641,7 @@
         {clock}
         {dateLabel}
         {activeTool}
+        {keyboardMode}
         onSelectTool={(t) => {
           activeTool = t;
           inputFocused = false;

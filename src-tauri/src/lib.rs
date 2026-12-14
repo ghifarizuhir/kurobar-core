@@ -10,7 +10,7 @@ pub mod window;
 
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
-use tauri::Manager;
+use tauri::{Emitter, Manager};
 
 /// Resolve the writable app-data directory.
 ///
@@ -61,6 +61,32 @@ pub fn run() {
             }
             window::spawn_monitor_watcher(app.handle().clone());
             window::spawn_cursor_look_watcher(app.handle().clone());
+
+            #[cfg(desktop)]
+            {
+                use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
+
+                app.handle().plugin(
+                    tauri_plugin_global_shortcut::Builder::new()
+                        .with_handler(|app, _shortcut, event| {
+                            if event.state != ShortcutState::Pressed {
+                                return;
+                            }
+                            if let Some(window) = app.get_webview_window("main") {
+                                let _ = window.set_focusable(true);
+                                let _ = window.show();
+                                let _ = window.set_focus();
+                            }
+                            let _ = app.emit("notch-hotkey", ());
+                        })
+                        .build(),
+                )?;
+
+                if let Err(err) = app.global_shortcut().register("ctrl+alt+space") {
+                    eprintln!("[PERF][HOTKEY] register failed: {err}");
+                }
+            }
+
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -95,6 +121,7 @@ pub fn run() {
             platform::toggle_mute,
             ai_usage::get_ai_usage,
             voice::voice_start_listening,
+            voice::voice_cancel,
             voice::voice_stop_barge_in,
             voice::voice_stop_and_send,
             voice::voice_submit_prompt,
