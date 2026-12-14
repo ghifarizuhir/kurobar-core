@@ -30,6 +30,7 @@ fn resolve_data_dir(app: &tauri::AppHandle) -> PathBuf {
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
+        .plugin(tauri_plugin_dialog::init())
         .setup(|app| {
             let app_data = resolve_data_dir(app.handle());
             let _ = std::fs::create_dir_all(&app_data);
@@ -162,6 +163,7 @@ pub fn run() {
             shelf::shelf_discard_capture,
             shelf::shelf_validate_drop,
             shelf::shelf_add_files,
+            shelf::shelf_export_item,
             shelf::shelf_remove_item,
             shelf::shelf_clear,
             capture::capture_start,

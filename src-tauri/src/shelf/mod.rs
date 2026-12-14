@@ -4,6 +4,9 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use serde::Serialize;
 use tauri::State;
 
+mod export;
+pub use export::ShelfExportResult;
+
 use crate::storage::StorageState;
 use kurobar_store::{
     add_shelf_items_db, clear_shelf_items_db, list_shelf_items_db, remove_shelf_item_db,
@@ -692,6 +695,16 @@ pub async fn shelf_add_files(
     })
     .await
     .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+pub async fn shelf_export_item(
+    app: tauri::AppHandle,
+    storage: State<'_, StorageState>,
+    shelf: State<'_, ShelfState>,
+    uuid: String,
+) -> Result<ShelfExportResult, String> {
+    export::export_item_dialog(app, storage, shelf, uuid).await
 }
 
 #[tauri::command]
