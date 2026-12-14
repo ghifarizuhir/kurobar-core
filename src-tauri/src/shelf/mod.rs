@@ -140,8 +140,18 @@ pub fn validate_batch(
     let mut total_bytes: i64 = 0;
     for raw in paths {
         let path = PathBuf::from(raw);
+        let link_meta = fs::symlink_metadata(&path)
+            .map_err(|_| reject(count, total_bytes, "Couldn't read the file.".to_string()))?;
+        if link_meta.file_type().is_symlink() || !link_meta.is_file() {
+            return Err(reject(
+                count,
+                total_bytes,
+                "Folders and links aren't supported.".to_string(),
+            ));
+        }
         let canonical = fs::canonicalize(&path)
             .map_err(|_| reject(count, total_bytes, "Couldn't read the file.".to_string()))?;
+        #[cfg(unix)]
         if canonical != path {
             return Err(reject(
                 count,

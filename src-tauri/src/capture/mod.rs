@@ -357,7 +357,7 @@ pub async fn capture_finish(
         .ok_or_else(|| "No capture is ready.".to_string())?;
     let path = pending.path.clone();
 
-    let result = tauri::async_runtime::spawn_blocking(move || -> Result<CaptureReady, String> {
+    let joined = tauri::async_runtime::spawn_blocking(move || -> Result<CaptureReady, String> {
         let image = image::open(&pending.path).map_err(|e| e.to_string())?;
         let (width, height) = (image.width(), image.height());
         let normalized =
@@ -381,8 +381,19 @@ pub async fn capture_finish(
             size_bytes,
         })
     })
-    .await
-    .map_err(|e| e.to_string())?;
+    .await;
+
+    let result = match joined {
+        Ok(result) => result,
+        Err(error) => {
+            close_overlay(&app);
+            show_main(&app, false);
+            let _ = std::fs::remove_file(&path);
+            let message = error.to_string();
+            emit_error(&app, message.clone());
+            return Err(message);
+        }
+    };
 
     close_overlay(&app);
 
