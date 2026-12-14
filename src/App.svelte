@@ -3,6 +3,7 @@
   import {
     AiUsagePanel,
     CapturePreview,
+    DropTarget,
     ExpandedShell,
     IdlePill,
     MediaCompact,
@@ -12,10 +13,12 @@
     QuickPeek,
     RemindersPanel,
     SettingsPanel,
+    ShelfPanel,
     TaskBanner,
     ToolsPanel,
     VoiceStage,
     VolumePeek,
+    canAcceptDrop,
     canStartCapture,
     isUtilityState,
     safeInvoke,
@@ -28,14 +31,18 @@
     type BatterySnapshot,
     type BluetoothDevice,
     type CaptureReadyPayload,
+    type DropValidation,
     type IconName,
     type MediaSnapshot,
     type NotchState,
     type ReminderItem,
+    type ShelfItemView,
+    type ShelfRow,
     type ShelfStatsView,
     type VolumeSnapshot
   } from "kurobar-ui";
   import { convertFileSrc } from "@tauri-apps/api/core";
+  import { getCurrentWebview } from "@tauri-apps/api/webview";
   import { openHub } from "./hub/api";
 
   interface OsSnapshot {
@@ -73,10 +80,17 @@
   let miniMode = $state(false);
   let miniLookX = $state(0);
   let miniLookY = $state(0);
-  let captureMode = $state<"preview" | "discarded" | null>(null);
+  let captureMode = $state<"preview" | "drop" | "discarded" | null>(null);
   let captureItem = $state<CaptureReadyPayload | null>(null);
   let captureError = $state("");
   let discardTimer: ReturnType<typeof setTimeout> | null = null;
+  let shelfItems = $state<ShelfRow[]>([]);
+  let shelfError = $state("");
+  let dragActive = false;
+  let dragPaths = $state<string[]>([]);
+  let dropValidation = $state<DropValidation | null>(null);
+  let dropError = $state("");
+  let returnState: NotchState = "idle";
   let shelfStats = $state<ShelfStatsView>({
     count: 0,
     total_bytes: 0,
@@ -242,6 +256,7 @@
   let unlistenCaptureHotkey: (() => void) | null = null;
   let unlistenCaptureReady: (() => void) | null = null;
   let unlistenCaptureError: (() => void) | null = null;
+  let unlistenDrag: (() => void) | null = null;
 
   function handleShellStateChange(next: NotchState) {
     if (next === "expanded") {
@@ -607,8 +622,16 @@
     }
   }
 
-  async function refreshShelfStats() {
+  async function fetchShelf() {
+    const list = await safeInvoke<ShelfItemView[]>("shelf_list");
     const stats = await safeInvoke<ShelfStatsView>("shelf_stats");
+    if (list) {
+      shelfItems = list.map((item) => ({
+        ...item,
+        file_url: captureUrl(item.file_path),
+        thumb_url: item.thumb_path ? captureUrl(item.thumb_path) : null,
+      }));
+    }
     if (stats) shelfStats = stats;
   }
 
@@ -672,7 +695,7 @@
       return;
     }
     returnToResting();
-    void refreshShelfStats();
+    void fetchShelf().catch(() => {});
   }
 
   function handleDiscardCapture() {
@@ -705,6 +728,103 @@
     });
   }
 
+  async function validateDrop(paths: string[]) {
+    try {
+      const validation = await safeInvoke<DropValidation>("shelf_validate_drop", { paths });
+      if (validation) dropValidation = validation;
+    } catch {
+      dropError = "Couldn't read the dropped files.";
+    }
+  }
+
+  function resetDrop() {
+    dragActive = false;
+    dragPaths = [];
+    dropValidation = null;
+    dropError = "";
+    captureMode = null;
+  }
+
+  function handleDragEnter(paths: string[]) {
+    if (!canAcceptDrop(notchState)) return;
+    returnState = notchState;
+    dragActive = true;
+    dragPaths = paths;
+    dropValidation = null;
+    dropError = "";
+    captureMode = "drop";
+    notchState = "capture";
+    void validateDrop(paths);
+  }
+
+  function handleDragLeave() {
+    if (!dragActive) return;
+    resetDrop();
+    notchState = returnState;
+    showNextDue();
+  }
+
+  async function handleDrop(paths: string[]) {
+    if (!dragActive) return;
+    dragActive = false;
+    try {
+      await safeInvoke("shelf_add_files", { paths });
+    } catch (error) {
+      dropError = typeof error === "string" ? error : "Couldn't add the files.";
+      dragActive = true;
+      captureMode = "drop";
+      notchState = "capture";
+      return;
+    }
+    await fetchShelf().catch(() => {});
+    dragPaths = [];
+    dropValidation = null;
+    dropError = "";
+    captureMode = null;
+    notchState = "shelf";
+    shelfError = "";
+    void safeInvoke("set_notch_focusable", { focusable: true });
+    await tick();
+    document.querySelector<HTMLElement>(".shelf-panel .icon-btn")?.focus();
+  }
+
+  async function handleOpenShelf() {
+    await fetchShelf().catch(() => {
+      shelfError = "Couldn't load the shelf.";
+    });
+    notchState = "shelf";
+    void safeInvoke("set_notch_focusable", { focusable: true });
+    await tick();
+    document.querySelector<HTMLElement>(".shelf-panel .icon-btn")?.focus();
+  }
+
+  function closeShelf() {
+    shelfError = "";
+    notchState = restingState();
+    void safeInvoke("set_notch_focusable", { focusable: false });
+    showNextDue();
+  }
+
+  async function handleRemoveShelf(uuid: string) {
+    try {
+      await safeInvoke("shelf_remove_item", { uuid });
+      await fetchShelf();
+      if (shelfItems.length === 0) closeShelf();
+    } catch {
+      shelfError = "Couldn't remove the item.";
+    }
+  }
+
+  async function handleClearShelf() {
+    try {
+      await safeInvoke("shelf_clear");
+      await fetchShelf();
+      closeShelf();
+    } catch {
+      shelfError = "Couldn't clear the shelf.";
+    }
+  }
+
   function handleGlobalKey(event: KeyboardEvent) {
     if (event.key !== "Escape" || event.defaultPrevented) return;
     if (inputFocused) return;
@@ -715,6 +835,11 @@
       } else if (captureMode === "discarded") {
         void finishDiscard();
       }
+      return;
+    }
+    if (notchState === "shelf") {
+      event.preventDefault();
+      closeShelf();
       return;
     }
     if (notchState === "task") {
@@ -730,6 +855,10 @@
   }
 
   function handleWindowBlur() {
+    if (notchState === "shelf") {
+      closeShelf();
+      return;
+    }
     if (!keyboardMode || hotkeyOpening) return;
     if (blurTimer) clearTimeout(blurTimer);
     blurTimer = setTimeout(() => {
@@ -741,6 +870,8 @@
       if (notchState === "expanded") {
         notchState = restingState();
         showNextDue();
+      } else if (notchState === "shelf") {
+        closeShelf();
       }
     }, 80);
   }
@@ -824,7 +955,16 @@
     unlistenCaptureError = await safeListen<{ message: string }>("capture-error", () => {
       void handleCaptureError();
     });
-    void refreshShelfStats();
+    unlistenDrag = await getCurrentWebview().onDragDropEvent((event) => {
+      if (event.payload.type === "enter") {
+        handleDragEnter(event.payload.paths);
+      } else if (event.payload.type === "leave") {
+        handleDragLeave();
+      } else if (event.payload.type === "drop") {
+        void handleDrop(event.payload.paths);
+      }
+    });
+    void fetchShelf().catch(() => {});
     window.addEventListener("keydown", handleGlobalKey);
     window.addEventListener("blur", handleWindowBlur);
   });
@@ -846,6 +986,7 @@
     unlistenCaptureHotkey?.();
     unlistenCaptureReady?.();
     unlistenCaptureError?.();
+    unlistenDrag?.();
     window.removeEventListener("keydown", handleGlobalKey);
     window.removeEventListener("blur", handleWindowBlur);
   });
@@ -868,9 +1009,16 @@
         reminder={reminders.length > 0 ? reminders[0].formatted_due : null}
         lookX={miniLookX}
         lookY={miniLookY}
+        shelfCount={shelfStats.count}
+        onOpenShelf={handleOpenShelf}
       />
     {:else if notchState === "media"}
-      <MediaCompact playing={os.media.playing} artUrl={os.media.art_url} />
+      <MediaCompact
+        playing={os.media.playing}
+        artUrl={os.media.art_url}
+        shelfCount={shelfStats.count}
+        onOpenShelf={handleOpenShelf}
+      />
     {:else if notchState === "volume"}
       <VolumePeek percent={os.volume.percent} muted={os.volume.muted} />
     {:else if notchState === "peek" && peekData}
@@ -927,6 +1075,17 @@
         onSave={() => {}}
         onDiscard={() => {}}
         onUndo={handleUndoDiscard}
+      />
+    {:else if notchState === "capture" && captureMode === "drop"}
+      <DropTarget fileCount={dragPaths.length} validation={dropValidation} error={dropError} />
+    {:else if notchState === "shelf"}
+      <ShelfPanel
+        items={shelfItems}
+        stats={shelfStats}
+        error={shelfError}
+        onRemove={handleRemoveShelf}
+        onClear={handleClearShelf}
+        onClose={closeShelf}
       />
     {:else if notchState === "expanded"}
       <ExpandedShell
