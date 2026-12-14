@@ -1,3 +1,4 @@
+import { resolve } from "node:path";
 import { defineConfig } from "vite";
 import { svelte } from "@sveltejs/vite-plugin-svelte";
 
@@ -9,6 +10,14 @@ export default defineConfig({
   clearScreen: false,
   optimizeDeps: {
     exclude: ["kurobar-ui"]
+  },
+  build: {
+    rollupOptions: {
+      input: {
+        main: resolve("index.html"),
+        capture: resolve("capture.html")
+      }
+    }
   },
   server: {
     port,

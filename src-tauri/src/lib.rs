@@ -1,4 +1,5 @@
 pub mod ai_usage;
+pub mod capture;
 pub mod config;
 pub mod crash;
 pub mod hub;
@@ -43,9 +44,19 @@ pub fn run() {
             storage::spawn_reminder_scheduler(app.handle().clone());
 
             app.manage(shelf::ShelfState::new(app_data.clone()));
+            app.manage(capture::CaptureState::new(app_data.clone()));
             if let Err(err) = shelf::ensure_dirs(&app_data) {
                 eprintln!("[PERF][SHELF] ensure dirs failed: {err}");
             }
+            let _ = app
+                .asset_protocol_scope()
+                .allow_directory(shelf::shelf_dir(&app_data), true);
+            let _ = app
+                .asset_protocol_scope()
+                .allow_directory(shelf::thumbs_dir(&app_data), true);
+            let _ = app
+                .asset_protocol_scope()
+                .allow_directory(shelf::capture_dir(&app_data), true);
             {
                 let storage = app.state::<storage::StorageState>();
                 let shelf = app.state::<shelf::ShelfState>();
@@ -79,12 +90,24 @@ pub fn run() {
 
             #[cfg(desktop)]
             {
-                use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
+                use tauri_plugin_global_shortcut::{
+                    Code, GlobalShortcutExt, Modifiers, ShortcutState,
+                };
 
                 app.handle().plugin(
                     tauri_plugin_global_shortcut::Builder::new()
-                        .with_handler(|app, _shortcut, event| {
+                        .with_handler(|app, shortcut, event| {
                             if event.state != ShortcutState::Pressed {
+                                return;
+                            }
+                            if app.get_webview_window("capture-overlay").is_some() {
+                                return;
+                            }
+                            if shortcut.matches(
+                                Modifiers::CONTROL | Modifiers::ALT,
+                                Code::KeyS,
+                            ) {
+                                let _ = app.emit("capture-hotkey", ());
                                 return;
                             }
                             if let Some(window) = app.get_webview_window("main") {
@@ -99,6 +122,9 @@ pub fn run() {
                 )?;
 
                 if let Err(err) = app.global_shortcut().register("ctrl+alt+space") {
+                    eprintln!("[PERF][HOTKEY] register failed: {err}");
+                }
+                if let Err(err) = app.global_shortcut().register("ctrl+alt+s") {
                     eprintln!("[PERF][HOTKEY] register failed: {err}");
                 }
             }
@@ -132,6 +158,11 @@ pub fn run() {
             shelf::shelf_add_files,
             shelf::shelf_remove_item,
             shelf::shelf_clear,
+            capture::capture_start,
+            capture::capture_overlay_info,
+            capture::overlay_ready,
+            capture::capture_finish,
+            capture::capture_cancel,
             sync::sync_status,
             sync::sync_pair_start,
             sync::sync_pair_status,
