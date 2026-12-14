@@ -1,4 +1,5 @@
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Mutex;
 use std::time::Duration;
 
@@ -24,6 +25,7 @@ pub struct PendingCapture {
     pub path: String,
     pub width: u32,
     pub height: u32,
+    pub generation: u64,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -37,6 +39,8 @@ pub struct CaptureReady {
 pub struct CaptureState {
     pub data_dir: PathBuf,
     pub pending: Mutex<Option<PendingCapture>>,
+    pub starting: AtomicBool,
+    pub generation: AtomicU64,
 }
 
 impl CaptureState {
@@ -44,7 +48,21 @@ impl CaptureState {
         Self {
             data_dir,
             pending: Mutex::new(None),
+            starting: AtomicBool::new(false),
+            generation: AtomicU64::new(0),
         }
+    }
+
+    pub fn is_starting(&self) -> bool {
+        self.starting.load(Ordering::SeqCst)
+    }
+}
+
+struct StartingGuard<'a>(&'a AtomicBool);
+
+impl Drop for StartingGuard<'_> {
+    fn drop(&mut self) {
+        self.0.store(false, Ordering::SeqCst);
     }
 }
 
@@ -87,13 +105,19 @@ fn focus_overlay(window: &tauri::WebviewWindow) {
     let _ = window.as_ref().set_focus();
 }
 
-fn show_main(app: &AppHandle) {
+fn show_main(app: &AppHandle, focus_preview: bool) {
     if let Some(main) = app.get_webview_window("main") {
         let _ = crate::window::position_top_center(&main);
         let _ = main.show();
-        let _ = main.set_focusable(true);
-        let _ = main.set_focus();
-        let _ = main.as_ref().set_focus();
+        if focus_preview {
+            let _ = main.set_focusable(true);
+            let _ = main.set_focus();
+            let _ = main.as_ref().set_focus();
+        } else {
+            let _ = main.set_focusable(false);
+            let _ = main.hide();
+            let _ = main.show();
+        }
     }
 }
 
@@ -115,7 +139,14 @@ fn emit_error(app: &AppHandle, message: String) {
     let _ = app.emit("capture-error", serde_json::json!({ "message": message }));
 }
 
-fn open_overlay(app: &AppHandle, x: i32, y: i32, width: u32, height: u32) -> Result<(), String> {
+fn open_overlay(
+    app: &AppHandle,
+    x: i32,
+    y: i32,
+    width: u32,
+    height: u32,
+    generation: u64,
+) -> Result<(), String> {
     let window = WebviewWindowBuilder::new(
         app,
         "capture-overlay",
@@ -127,7 +158,7 @@ fn open_overlay(app: &AppHandle, x: i32, y: i32, width: u32, height: u32) -> Res
     .skip_taskbar(true)
     .resizable(false)
     .shadow(false)
-    .visible(true)
+    .visible(false)
     .focused(true)
     .build()
     .map_err(|e| e.to_string())?;
@@ -145,13 +176,26 @@ fn open_overlay(app: &AppHandle, x: i32, y: i32, width: u32, height: u32) -> Res
             if let Some(state) = app_for_cleanup.try_state::<CaptureState>() {
                 clear_pending(&state);
             }
-            show_main(&app_for_cleanup);
+            show_main(&app_for_cleanup, false);
+            let _ = app_for_cleanup.emit("capture-cancelled", ());
         }
     });
 
     let app_for_fallback = app.clone();
     tauri::async_runtime::spawn(async move {
         tokio::time::sleep(Duration::from_millis(700)).await;
+        let current = app_for_fallback
+            .try_state::<CaptureState>()
+            .and_then(|state| {
+                state
+                    .pending
+                    .lock()
+                    .ok()
+                    .and_then(|pending| pending.as_ref().map(|item| item.generation))
+            });
+        if current != Some(generation) {
+            return;
+        }
         if let Some(overlay) = app_for_fallback.get_webview_window("capture-overlay") {
             if !overlay.is_visible().unwrap_or(false) {
                 let _ = overlay.show();
@@ -167,6 +211,10 @@ pub async fn capture_start(
     app: AppHandle,
     state: State<'_, CaptureState>,
 ) -> Result<(), String> {
+    if state.starting.swap(true, Ordering::SeqCst) {
+        return Err("A capture is already starting.".to_string());
+    }
+    let _starting = StartingGuard(&state.starting);
     if app.get_webview_window("capture-overlay").is_some() {
         return Err("A capture is already open.".to_string());
     }
@@ -197,6 +245,7 @@ pub async fn capture_start(
     let work_height = work.size.height;
     let data_dir = state.data_dir.clone();
     ensure_dirs(&data_dir)?;
+    let generation = state.generation.fetch_add(1, Ordering::SeqCst) + 1;
     if let Ok(mut pending) = state.pending.lock() {
         pending.take();
     }
@@ -204,7 +253,7 @@ pub async fn capture_start(
     main.hide().map_err(|e| e.to_string())?;
     tokio::time::sleep(Duration::from_millis(80)).await;
 
-    let captured = tauri::async_runtime::spawn_blocking(move || {
+    let captured = match tauri::async_runtime::spawn_blocking(move || {
         let screen = Screen::from_point(cursor_x, cursor_y).map_err(|e| e.to_string())?;
         let info = screen.display_info;
         let image = screen
@@ -220,32 +269,43 @@ pub async fn capture_start(
         Ok::<_, String>((work_x, work_y, work_width, work_height, path))
     })
     .await
-    .map_err(|e| e.to_string())?;
-
-    let (x, y, width, height, path) = match captured {
-        Ok(value) => value,
-        Err(error) => {
-            show_main(&app);
+    {
+        Ok(Ok(value)) => value,
+        Ok(Err(error)) => {
+            show_main(&app, false);
             return Err(error);
         }
+        Err(error) => {
+            show_main(&app, false);
+            return Err(error.to_string());
+        }
     };
+
+    let (x, y, width, height, path) = captured;
 
     let pending = PendingCapture {
         path: path.to_string_lossy().to_string(),
         width,
         height,
+        generation,
     };
-    {
-        let mut slot = state.pending.lock().map_err(|e| e.to_string())?;
-        *slot = Some(pending.clone());
-    }
+    let mut slot = match state.pending.lock() {
+        Ok(slot) => slot,
+        Err(error) => {
+            let _ = std::fs::remove_file(&path);
+            show_main(&app, false);
+            return Err(error.to_string());
+        }
+    };
+    *slot = Some(pending.clone());
+    drop(slot);
 
-    if let Err(error) = open_overlay(&app, x, y, width, height) {
+    if let Err(error) = open_overlay(&app, x, y, width, height, generation) {
         if let Ok(mut slot) = state.pending.lock() {
             slot.take();
         }
         let _ = std::fs::remove_file(&path);
-        show_main(&app);
+        show_main(&app, false);
         return Err(error);
     }
     Ok(())
@@ -284,9 +344,9 @@ pub fn overlay_ready(app: AppHandle, state: State<CaptureState>) -> Result<(), S
 }
 
 #[tauri::command]
-pub fn capture_finish(
+pub async fn capture_finish(
     app: AppHandle,
-    state: State<CaptureState>,
+    state: State<'_, CaptureState>,
     rect: CaptureRect,
 ) -> Result<(), String> {
     let pending = state
@@ -295,8 +355,9 @@ pub fn capture_finish(
         .map_err(|e| e.to_string())?
         .take()
         .ok_or_else(|| "No capture is ready.".to_string())?;
+    let path = pending.path.clone();
 
-    let result = (|| -> Result<CaptureReady, String> {
+    let result = tauri::async_runtime::spawn_blocking(move || -> Result<CaptureReady, String> {
         let image = image::open(&pending.path).map_err(|e| e.to_string())?;
         let (width, height) = (image.width(), image.height());
         let normalized =
@@ -314,23 +375,26 @@ pub fn capture_finish(
             .map_err(|e| e.to_string())?
             .len();
         Ok(CaptureReady {
-            path: pending.path.clone(),
+            path: pending.path,
             width: normalized.width,
             height: normalized.height,
             size_bytes,
         })
-    })();
+    })
+    .await
+    .map_err(|e| e.to_string())?;
 
     close_overlay(&app);
-    show_main(&app);
 
     match result {
         Ok(payload) => {
+            show_main(&app, true);
             let _ = app.emit_to("main", "capture-ready", payload);
             Ok(())
         }
         Err(error) => {
-            let _ = std::fs::remove_file(&pending.path);
+            show_main(&app, false);
+            let _ = std::fs::remove_file(&path);
             emit_error(&app, error.clone());
             Err(error)
         }
@@ -345,7 +409,8 @@ pub fn capture_cancel(app: AppHandle, state: State<CaptureState>) -> Result<(), 
         }
     }
     close_overlay(&app);
-    show_main(&app);
+    show_main(&app, false);
+    let _ = app.emit("capture-cancelled", ());
     Ok(())
 }
 

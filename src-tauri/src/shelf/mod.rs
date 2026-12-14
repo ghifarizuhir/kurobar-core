@@ -140,9 +140,18 @@ pub fn validate_batch(
     let mut total_bytes: i64 = 0;
     for raw in paths {
         let path = PathBuf::from(raw);
-        let meta = fs::symlink_metadata(&path)
+        let canonical = fs::canonicalize(&path)
             .map_err(|_| reject(count, total_bytes, "Couldn't read the file.".to_string()))?;
-        if meta.file_type().is_symlink() || !meta.is_file() {
+        if canonical != path {
+            return Err(reject(
+                count,
+                total_bytes,
+                "Folders and links aren't supported.".to_string(),
+            ));
+        }
+        let meta = fs::metadata(&canonical)
+            .map_err(|_| reject(count, total_bytes, "Couldn't read the file.".to_string()))?;
+        if !meta.is_file() {
             return Err(reject(
                 count,
                 total_bytes,
@@ -168,7 +177,10 @@ pub fn validate_batch(
                 "Shelf is full (1 GB).".to_string(),
             ));
         }
-        files.push(PlannedFile { path, size });
+        files.push(PlannedFile {
+            path: canonical,
+            size,
+        });
     }
 
     Ok(BatchPlan { files, total_bytes })
@@ -241,14 +253,13 @@ pub fn add_files(
 
     let mut pending: Vec<PendingFile> = Vec::new();
     let result = (|| -> Result<(), String> {
+        let mut actual_total: i64 = 0;
         for file in &plan.files {
             let uuid = uuid::Uuid::now_v7().to_string();
             let ext = safe_extension(&file.path);
             let stored_name = format!("{uuid}.{ext}");
             let dest = shelf_dir(&shelf.data_dir).join(&stored_name);
             let temp = shelf_dir(&shelf.data_dir).join(format!("{uuid}.part"));
-            fs::copy(&file.path, &temp).map_err(|e| e.to_string())?;
-            set_file_mode(&temp);
             let mime = mime_guess::from_path(&file.path)
                 .first_raw()
                 .map(str::to_string);
@@ -268,6 +279,26 @@ pub fn add_files(
                 width: None,
                 height: None,
             });
+            let current = pending.last_mut().expect("pending file");
+            fs::copy(&file.path, &current.temp).map_err(|e| e.to_string())?;
+            let actual = i64::try_from(
+                fs::metadata(&current.temp)
+                    .map_err(|e| e.to_string())?
+                    .len(),
+            )
+            .map_err(|_| "File is too large.".to_string())?;
+            if actual > shelf.limits.max_file_bytes
+                || stats
+                    .total_bytes
+                    .saturating_add(actual_total)
+                    .saturating_add(actual)
+                    > shelf.limits.max_total_bytes
+            {
+                return Err("Shelf is full — clear items first.".to_string());
+            }
+            actual_total = actual_total.saturating_add(actual);
+            current.size_bytes = actual;
+            set_file_mode(&current.temp);
         }
 
         for file in &pending {
@@ -390,7 +421,7 @@ pub fn save_capture(
     let stored_name = format!("{uuid}.png");
     let display_name = format!("Screenshot {width}×{height}.png");
     let dest = shelf_dir(&shelf.data_dir).join(&stored_name);
-    fs::rename(&buffer, &dest).map_err(|e| e.to_string())?;
+    fs::copy(&buffer, &dest).map_err(|e| e.to_string())?;
     set_file_mode(&dest);
     let thumb_name = {
         let thumb_path = thumbs_dir(&shelf.data_dir).join(format!("{uuid}.png"));
@@ -414,10 +445,13 @@ pub fn save_capture(
         height: Some(height),
     };
     match add_shelf_items_db(conn, &[item], now_ts) {
-        Ok(items) => items
-            .first()
-            .map(|row| item_view(row, shelf))
-            .ok_or_else(|| "Couldn't save the screenshot.".to_string()),
+        Ok(items) => {
+            let _ = fs::remove_file(&buffer);
+            items
+                .first()
+                .map(|row| item_view(row, shelf))
+                .ok_or_else(|| "Couldn't save the screenshot.".to_string())
+        }
         Err(error) => {
             let _ = fs::remove_file(&dest);
             if let Some(thumb) = thumb_name {
@@ -541,12 +575,20 @@ pub fn shelf_stats(
 }
 
 #[tauri::command]
-pub fn shelf_save_capture(
-    storage: State<StorageState>,
-    shelf: State<ShelfState>,
+pub async fn shelf_save_capture(
+    storage: State<'_, StorageState>,
+    shelf: State<'_, ShelfState>,
 ) -> Result<ShelfItemView, String> {
-    let mut conn = storage.conn.lock().map_err(|e| e.to_string())?;
-    save_capture(&mut conn, &shelf, kurobar_store::now_unix())
+    let conn = storage.conn.clone();
+    let data_dir = shelf.data_dir.clone();
+    let limits = shelf.limits;
+    tauri::async_runtime::spawn_blocking(move || {
+        let mut guard = conn.lock().map_err(|e| e.to_string())?;
+        let shelf = ShelfState { data_dir, limits };
+        save_capture(&mut guard, &shelf, kurobar_store::now_unix())
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
@@ -579,13 +621,21 @@ pub fn shelf_validate_drop(
 }
 
 #[tauri::command]
-pub fn shelf_add_files(
-    storage: State<StorageState>,
-    shelf: State<ShelfState>,
+pub async fn shelf_add_files(
+    storage: State<'_, StorageState>,
+    shelf: State<'_, ShelfState>,
     paths: Vec<String>,
 ) -> Result<ShelfAddResult, String> {
-    let mut conn = storage.conn.lock().map_err(|e| e.to_string())?;
-    add_files(&mut conn, &shelf, &paths, kurobar_store::now_unix())
+    let conn = storage.conn.clone();
+    let data_dir = shelf.data_dir.clone();
+    let limits = shelf.limits;
+    tauri::async_runtime::spawn_blocking(move || {
+        let mut guard = conn.lock().map_err(|e| e.to_string())?;
+        let shelf = ShelfState { data_dir, limits };
+        add_files(&mut guard, &shelf, &paths, kurobar_store::now_unix())
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
@@ -665,9 +715,29 @@ mod tests {
         assert!(validation.error.unwrap().contains("Folders and links"));
     }
 
+    #[cfg(unix)]
     #[test]
-    fn validate_batch_rejects_oversized_and_too_many_files() {
-        let test = test_shelf(ShelfLimits {
+    fn validate_batch_rejects_a_symlinked_parent() {
+        let test = test_shelf(ShelfLimits::default());
+        let real = test.dir.join("real");
+        fs::create_dir(&real).unwrap();
+        let file = real.join("ok.txt");
+        fs::write(&file, b"x").unwrap();
+        let link = test.dir.join("linked");
+        std::os::unix::fs::symlink(&real, &link).unwrap();
+        let path = link.join("ok.txt");
+        let stats = ShelfStats {
+            count: 0,
+            total_bytes: 0,
+        };
+        let validation =
+            validate_batch(&[path.to_string_lossy().to_string()], &stats, test.shelf.limits)
+                .unwrap_err();
+        assert!(validation.error.unwrap().contains("Folders and links"));
+    }
+
+    #[test]
+    fn validate_batch_rejects_oversized_and_too_many_files() {        let test = test_shelf(ShelfLimits {
             max_items: 1,
             max_total_bytes: 4,
             max_file_bytes: 4,
@@ -735,6 +805,31 @@ mod tests {
         assert!(Path::new(item.thumb_path.as_ref().unwrap()).exists());
         assert!(!buffer.exists());
         assert_eq!(shelf_stats_db(&test.conn).unwrap().count, 1);
+    }
+
+    #[test]
+    fn save_capture_keeps_the_buffer_when_the_row_cannot_be_inserted() {
+        let mut test = test_shelf(ShelfLimits::default());
+        let buffer = capture_buffer(&test.shelf.data_dir);
+        RgbaImage::new(16, 16).save(&buffer).unwrap();
+        test.conn
+            .execute_batch(
+                "CREATE TRIGGER fail_shelf BEFORE INSERT ON shelf_items
+                 BEGIN SELECT RAISE(ABORT, 'no'); END;",
+            )
+            .unwrap();
+
+        assert!(save_capture(&mut test.conn, &test.shelf, now_unix()).is_err());
+        assert!(buffer.exists());
+        assert!(list_shelf_items_db(&test.conn).unwrap().is_empty());
+        assert_eq!(
+            fs::read_dir(shelf_dir(&test.shelf.data_dir))
+                .unwrap()
+                .filter_map(Result::ok)
+                .filter(|entry| entry.path().is_file())
+                .count(),
+            0
+        );
     }
 
     #[test]

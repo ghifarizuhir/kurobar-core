@@ -16,7 +16,7 @@ This repository is the application core. The marketing site lives in [kurobar-la
 - **Media Control & Cover-Art Wash:** MPRIS2 (`gdbus` on Linux) and WinRT SMTC (on Windows) with adaptive cover-art backdrop wash when expanded on the Media tab.
 - **AI Usage Monitor:** Real-time OpenRouter `/api/v1/key` usage and local CLI session quotas (`Claude`, `Codex`, `Gemini`) with configurable threshold alerts.
 - **Live OS Peeks:** Instant transient pills for Volume/Mute, Caps Lock, Battery charging/low, and Bluetooth devices, plus collapsible **Mini Mode** (`96×6px`) with global cursor eye-tracking on the Idle mascot.
-- **Region Screenshot & Shelf:** `Ctrl+Alt+S` freezes the screen for a region selection, then previews it in the notch for Save or Discard. Drag files onto the idle notch to hold them in a temporary local shelf (20 items / 1 GB) with remove and clear.
+- **Region Screenshot & Shelf:** `Ctrl+Alt+S` freezes the screen for a region selection, then previews it in the notch for Save or Discard. Drag files onto the idle or media notch to hold them in a temporary local shelf (20 items / 1 GB) with remove and clear.
 - **Devices & Sync:** Encrypted notes/reminders sync through a self-hosted relay, with QR pairing, SAS approval, device revoke, and a local outbox that survives offline periods.
 
 ## Project Structure
@@ -55,6 +55,8 @@ npm run tauri dev
 
 - `Ctrl+Alt+Space` — open or close the notch overlay.
 - `Ctrl+Alt+S` — start a region screenshot and show the preview in the notch.
+
+Capture targets the usable monitor work area. Windows and multi-monitor/DPI capture are implemented but not yet verified on this machine; treat them as known gaps until tested.
 
 ### Two desktop instances
 

@@ -235,6 +235,20 @@ pub fn set_click_through(window: WebviewWindow, ignore: bool) -> Result<(), Stri
         .map_err(|e| e.to_string())
 }
 
+/// Releases OS keyboard focus after a utility closes. Hiding and showing the
+/// window lets the WM return focus to the window that was active before the
+/// notch took it; `set_focusable(false)` alone does not move X11 focus.
+#[tauri::command]
+pub fn release_notch_focus(window: WebviewWindow) -> Result<(), String> {
+    window
+        .set_focusable(false)
+        .map_err(|e| e.to_string())?;
+    let _ = window.hide();
+    let _ = window.show();
+    let _ = position_top_center(&window);
+    Ok(())
+}
+
 /// Grants or revokes keyboard focusability (strictly enabled only while editing inputs).
 #[tauri::command]
 pub fn set_notch_focusable(window: WebviewWindow, focusable: bool) -> Result<(), String> {

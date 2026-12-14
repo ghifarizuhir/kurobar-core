@@ -83,6 +83,7 @@
   let captureMode = $state<"preview" | "drop" | "discarded" | null>(null);
   let captureItem = $state<CaptureReadyPayload | null>(null);
   let captureError = $state("");
+  let captureStarting = false;
   let discardTimer: ReturnType<typeof setTimeout> | null = null;
   let shelfItems = $state<ShelfRow[]>([]);
   let shelfError = $state("");
@@ -98,6 +99,12 @@
     max_items: 20,
     max_total_bytes: 1_073_741_824,
   });
+  let captureShelfFull = $derived(
+    captureItem
+      ? shelfStats.count >= shelfStats.max_items ||
+        shelfStats.total_bytes + captureItem.size_bytes > shelfStats.max_total_bytes
+      : false,
+  );
   const alertedQuotaIds = new Set<string>();
 
   function applyTheme(next: "classic" | "instrument") {
@@ -257,9 +264,18 @@
   let unlistenCaptureHotkey: (() => void) | null = null;
   let unlistenCaptureReady: (() => void) | null = null;
   let unlistenCaptureError: (() => void) | null = null;
+  let unlistenCaptureCancelled: (() => void) | null = null;
   let unlistenDrag: (() => void) | null = null;
+  let destroyed = false;
 
   function handleShellStateChange(next: NotchState) {
+    if (notchState === "shelf" && next !== "shelf") {
+      shelfError = "";
+      releaseUtilityFocus();
+      notchState = restingState();
+      showNextDue();
+      return;
+    }
     if (next === "expanded") {
       if (collapseTimer) {
         clearTimeout(collapseTimer);
@@ -636,10 +652,18 @@
     if (stats) shelfStats = stats;
   }
 
+  function releaseUtilityFocus() {
+    if (document.activeElement instanceof HTMLElement) {
+      document.activeElement.blur();
+    }
+    void safeInvoke("release_notch_focus");
+  }
+
   function showCaptureError() {
     captureMode = null;
     captureItem = null;
     captureError = "";
+    releaseUtilityFocus();
     peekData = {
       icon: "close",
       label: "Screenshot failed",
@@ -658,21 +682,24 @@
       clearTimeout(discardTimer);
       discardTimer = null;
     }
+    releaseUtilityFocus();
     notchState = restingState();
-    void safeInvoke("set_notch_focusable", { focusable: false });
     showNextDue();
   }
 
   async function handleScreenshotHotkey() {
-    if (!canStartCapture(notchState, inputFocused)) return;
+    if (captureStarting || !canStartCapture(notchState, inputFocused)) return;
+    captureStarting = true;
     try {
       await safeInvoke("capture_start");
     } catch {
+      captureStarting = false;
       showCaptureError();
     }
   }
 
   function handleCaptureReady(payload: CaptureReadyPayload) {
+    captureStarting = false;
     captureItem = payload;
     captureMode = "preview";
     captureError = "";
@@ -684,6 +711,7 @@
   }
 
   function handleCaptureError() {
+    captureStarting = false;
     showCaptureError();
   }
 
@@ -814,6 +842,7 @@
   }
 
   async function handleOpenShelf() {
+    shelfError = "";
     await fetchShelf().catch(() => {
       shelfError = "Couldn't load the shelf.";
     });
@@ -825,8 +854,8 @@
 
   function closeShelf() {
     shelfError = "";
+    releaseUtilityFocus();
     notchState = restingState();
-    void safeInvoke("set_notch_focusable", { focusable: false });
     showNextDue();
   }
 
@@ -984,21 +1013,37 @@
     unlistenCaptureError = await safeListen<{ message: string }>("capture-error", () => {
       void handleCaptureError();
     });
-    unlistenDrag = await getCurrentWebview().onDragDropEvent((event) => {
-      if (event.payload.type === "enter") {
-        handleDragEnter(event.payload.paths);
-      } else if (event.payload.type === "leave") {
-        handleDragLeave();
-      } else if (event.payload.type === "drop") {
-        void handleDrop(event.payload.paths);
-      }
+    unlistenCaptureCancelled = await safeListen("capture-cancelled", () => {
+      captureStarting = false;
     });
+    try {
+      unlistenDrag = await getCurrentWebview().onDragDropEvent((event) => {
+        if (event.payload.type === "enter") {
+          handleDragEnter(event.payload.paths);
+        } else if (event.payload.type === "leave") {
+          handleDragLeave();
+        } else if (event.payload.type === "drop") {
+          void handleDrop(event.payload.paths);
+        }
+      });
+    } catch {
+      // Drag-to-shelf is unavailable; keyboard capture still works.
+    }
+    if (destroyed) {
+      unlistenCaptureHotkey?.();
+      unlistenCaptureReady?.();
+      unlistenCaptureError?.();
+      unlistenCaptureCancelled?.();
+      unlistenDrag?.();
+      return;
+    }
     void fetchShelf().catch(() => {});
     window.addEventListener("keydown", handleGlobalKey);
     window.addEventListener("blur", handleWindowBlur);
   });
 
   onDestroy(() => {
+    destroyed = true;
     clearInterval(clockInterval);
     if (transientTimer) clearTimeout(transientTimer);
     if (collapseTimer) clearTimeout(collapseTimer);
@@ -1016,6 +1061,7 @@
     unlistenCaptureHotkey?.();
     unlistenCaptureReady?.();
     unlistenCaptureError?.();
+    unlistenCaptureCancelled?.();
     unlistenDrag?.();
     window.removeEventListener("keydown", handleGlobalKey);
     window.removeEventListener("blur", handleWindowBlur);
@@ -1087,7 +1133,7 @@
         sizeBytes={captureItem.size_bytes}
         mode="preview"
         error={captureError}
-        shelfCount={shelfStats.count}
+        shelfCount={captureShelfFull ? shelfStats.max_items : shelfStats.count}
         maxItems={shelfStats.max_items}
         onSave={handleSaveCapture}
         onDiscard={handleDiscardCapture}

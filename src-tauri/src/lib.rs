@@ -103,6 +103,11 @@ pub fn run() {
                             if app.get_webview_window("capture-overlay").is_some() {
                                 return;
                             }
+                            if let Some(state) = app.try_state::<capture::CaptureState>() {
+                                if state.is_starting() {
+                                    return;
+                                }
+                            }
                             if shortcut.matches(
                                 Modifiers::CONTROL | Modifiers::ALT,
                                 Code::KeyS,
@@ -135,6 +140,7 @@ pub fn run() {
             window::set_click_through,
             window::set_notch_bounds,
             window::set_notch_focusable,
+            window::release_notch_focus,
             window::perf_log,
             crash::crash_reports,
             crash::crash_clear,
