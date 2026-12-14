@@ -90,6 +90,7 @@
   let dragPaths = $state<string[]>([]);
   let dropValidation = $state<DropValidation | null>(null);
   let dropError = $state("");
+  let dropResetTimer: ReturnType<typeof setTimeout> | null = null;
   let returnState: NotchState = "idle";
   let shelfStats = $state<ShelfStatsView>({
     count: 0,
@@ -738,6 +739,10 @@
   }
 
   function resetDrop() {
+    if (dropResetTimer) {
+      clearTimeout(dropResetTimer);
+      dropResetTimer = null;
+    }
     dragActive = false;
     dragPaths = [];
     dropValidation = null;
@@ -745,8 +750,23 @@
     captureMode = null;
   }
 
+  function scheduleDropReset() {
+    if (dropResetTimer) clearTimeout(dropResetTimer);
+    dropResetTimer = setTimeout(() => {
+      dropResetTimer = null;
+      if (captureMode !== "drop") return;
+      resetDrop();
+      notchState = returnState;
+      showNextDue();
+    }, 4000);
+  }
+
   function handleDragEnter(paths: string[]) {
     if (!canAcceptDrop(notchState)) return;
+    if (dropResetTimer) {
+      clearTimeout(dropResetTimer);
+      dropResetTimer = null;
+    }
     returnState = notchState;
     dragActive = true;
     dragPaths = paths;
@@ -774,7 +794,12 @@
       dragActive = true;
       captureMode = "drop";
       notchState = "capture";
+      scheduleDropReset();
       return;
+    }
+    if (dropResetTimer) {
+      clearTimeout(dropResetTimer);
+      dropResetTimer = null;
     }
     await fetchShelf().catch(() => {});
     dragPaths = [];
@@ -834,6 +859,10 @@
         handleDiscardCapture();
       } else if (captureMode === "discarded") {
         void finishDiscard();
+      } else if (captureMode === "drop") {
+        resetDrop();
+        notchState = returnState;
+        showNextDue();
       }
       return;
     }
@@ -977,6 +1006,7 @@
     if (blurTimer) clearTimeout(blurTimer);
     if (undoTimer) clearTimeout(undoTimer);
     if (discardTimer) clearTimeout(discardTimer);
+    if (dropResetTimer) clearTimeout(dropResetTimer);
     unlistenDue?.();
     unlistenOs?.();
     unlistenPeek?.();
