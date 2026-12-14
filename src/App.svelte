@@ -2,6 +2,7 @@
   import { onDestroy, onMount, tick } from "svelte";
   import {
     AiUsagePanel,
+    CapturePreview,
     ExpandedShell,
     IdlePill,
     MediaCompact,
@@ -15,20 +16,26 @@
     ToolsPanel,
     VoiceStage,
     VolumePeek,
+    canStartCapture,
+    isUtilityState,
     safeInvoke,
     safeListen,
     setKeyboardMode,
+    shouldQueueDue,
     type ActiveTool,
     type AiToolQuota,
     type AppSettingsView,
     type BatterySnapshot,
     type BluetoothDevice,
+    type CaptureReadyPayload,
     type IconName,
     type MediaSnapshot,
     type NotchState,
     type ReminderItem,
+    type ShelfStatsView,
     type VolumeSnapshot
   } from "kurobar-ui";
+  import { convertFileSrc } from "@tauri-apps/api/core";
   import { openHub } from "./hub/api";
 
   interface OsSnapshot {
@@ -66,6 +73,16 @@
   let miniMode = $state(false);
   let miniLookX = $state(0);
   let miniLookY = $state(0);
+  let captureMode = $state<"preview" | "discarded" | null>(null);
+  let captureItem = $state<CaptureReadyPayload | null>(null);
+  let captureError = $state("");
+  let discardTimer: ReturnType<typeof setTimeout> | null = null;
+  let shelfStats = $state<ShelfStatsView>({
+    count: 0,
+    total_bytes: 0,
+    max_items: 20,
+    max_total_bytes: 1_073_741_824,
+  });
   const alertedQuotaIds = new Set<string>();
 
   function applyTheme(next: "classic" | "instrument") {
@@ -222,6 +239,9 @@
   let unlistenAi: (() => void) | null = null;
   let unlistenCursor: (() => void) | null = null;
   let unlistenHotkey: (() => void) | null = null;
+  let unlistenCaptureHotkey: (() => void) | null = null;
+  let unlistenCaptureReady: (() => void) | null = null;
+  let unlistenCaptureError: (() => void) | null = null;
 
   function handleShellStateChange(next: NotchState) {
     if (next === "expanded") {
@@ -300,7 +320,7 @@
   function enqueueDue(item: ReminderItem) {
     if (dueBanner?.id === item.id || undoItem?.id === item.id) return;
     if (dueQueue.some((queued) => queued.id === item.id)) return;
-    if (!dueBanner && !undoItem && notchState !== "expanded" && !inputFocused) {
+    if (!dueBanner && !undoItem && !shouldQueueDue(notchState, inputFocused)) {
       presentDue(item);
       return;
     }
@@ -308,6 +328,7 @@
   }
 
   function showNextDue() {
+    if (isUtilityState(notchState)) return;
     if (dueBanner || undoItem || inputFocused || notchState === "expanded") return;
     const [next, ...rest] = dueQueue;
     if (!next) return;
@@ -316,6 +337,7 @@
   }
 
   function handleOsPeek(ev: OsPeekPayload) {
+    if (isUtilityState(notchState)) return;
     if (notchState === "expanded" || notchState === "task") return;
     if (ev.kind === "volume") {
       os.volume = { percent: ev.percent, muted: ev.muted };
@@ -557,6 +579,7 @@
   }
 
   async function handleHotkey() {
+    if (isUtilityState(notchState)) return;
     keyboardMode = true;
     hotkeyOpening = true;
     if (hotkeyOpeningTimer) clearTimeout(hotkeyOpeningTimer);
@@ -576,9 +599,124 @@
     setTimeout(focusKeyboardTarget, 420);
   }
 
+  function captureUrl(path: string): string {
+    try {
+      return convertFileSrc(path);
+    } catch {
+      return path;
+    }
+  }
+
+  async function refreshShelfStats() {
+    const stats = await safeInvoke<ShelfStatsView>("shelf_stats");
+    if (stats) shelfStats = stats;
+  }
+
+  function showCaptureError() {
+    captureMode = null;
+    captureItem = null;
+    captureError = "";
+    peekData = {
+      icon: "close",
+      label: "Screenshot failed",
+      value: "",
+      accent: "var(--status-red)",
+    };
+    notchState = "peek";
+    scheduleTransientReset(3000);
+  }
+
+  function returnToResting() {
+    captureMode = null;
+    captureItem = null;
+    captureError = "";
+    if (discardTimer) {
+      clearTimeout(discardTimer);
+      discardTimer = null;
+    }
+    notchState = restingState();
+    void safeInvoke("set_notch_focusable", { focusable: false });
+    showNextDue();
+  }
+
+  async function handleScreenshotHotkey() {
+    if (!canStartCapture(notchState, inputFocused)) return;
+    try {
+      await safeInvoke("capture_start");
+    } catch {
+      showCaptureError();
+    }
+  }
+
+  function handleCaptureReady(payload: CaptureReadyPayload) {
+    captureItem = payload;
+    captureMode = "preview";
+    captureError = "";
+    notchState = "capture";
+    void safeInvoke("set_notch_focusable", { focusable: true });
+    void tick().then(() => {
+      document.querySelector<HTMLElement>(".capture-save")?.focus();
+    });
+  }
+
+  function handleCaptureError() {
+    showCaptureError();
+  }
+
+  async function handleSaveCapture() {
+    if (!captureItem) return;
+    try {
+      await safeInvoke("shelf_save_capture");
+    } catch {
+      captureError = "Couldn't save — try again.";
+      return;
+    }
+    returnToResting();
+    void refreshShelfStats();
+  }
+
+  function handleDiscardCapture() {
+    if (!captureItem) return;
+    captureMode = "discarded";
+    if (discardTimer) clearTimeout(discardTimer);
+    discardTimer = setTimeout(() => void finishDiscard(), 5000);
+    void tick().then(() => {
+      document.querySelector<HTMLElement>(".capture-save")?.focus();
+    });
+  }
+
+  async function finishDiscard() {
+    if (discardTimer) {
+      clearTimeout(discardTimer);
+      discardTimer = null;
+    }
+    await safeInvoke("shelf_discard_capture");
+    returnToResting();
+  }
+
+  function handleUndoDiscard() {
+    if (discardTimer) {
+      clearTimeout(discardTimer);
+      discardTimer = null;
+    }
+    captureMode = "preview";
+    void tick().then(() => {
+      document.querySelector<HTMLElement>(".capture-save")?.focus();
+    });
+  }
+
   function handleGlobalKey(event: KeyboardEvent) {
     if (event.key !== "Escape" || event.defaultPrevented) return;
     if (inputFocused) return;
+    if (notchState === "capture") {
+      event.preventDefault();
+      if (captureMode === "preview") {
+        handleDiscardCapture();
+      } else if (captureMode === "discarded") {
+        void finishDiscard();
+      }
+      return;
+    }
     if (notchState === "task") {
       event.preventDefault();
       exitKeyboardMode();
@@ -647,7 +785,7 @@
     unlistenDue = await safeListen<ReminderItem>("reminder-due", enqueueDue);
     unlistenAi = await safeListen<AiToolQuota[]>("ai-usage-updated", (list) => {
       aiTools = list;
-      if (!aiQuotaAlerts) return;
+      if (!aiQuotaAlerts || isUtilityState(notchState)) return;
       for (const tool of list) {
         if (tool.used_percent >= 85 && !alertedQuotaIds.has(tool.id)) {
           alertedQuotaIds.add(tool.id);
@@ -681,6 +819,12 @@
       miniLookY = pt.y;
     });
     unlistenHotkey = await safeListen("notch-hotkey", () => void handleHotkey());
+    unlistenCaptureHotkey = await safeListen("capture-hotkey", () => void handleScreenshotHotkey());
+    unlistenCaptureReady = await safeListen<CaptureReadyPayload>("capture-ready", handleCaptureReady);
+    unlistenCaptureError = await safeListen<{ message: string }>("capture-error", () => {
+      void handleCaptureError();
+    });
+    void refreshShelfStats();
     window.addEventListener("keydown", handleGlobalKey);
     window.addEventListener("blur", handleWindowBlur);
   });
@@ -692,12 +836,16 @@
     if (hotkeyOpeningTimer) clearTimeout(hotkeyOpeningTimer);
     if (blurTimer) clearTimeout(blurTimer);
     if (undoTimer) clearTimeout(undoTimer);
+    if (discardTimer) clearTimeout(discardTimer);
     unlistenDue?.();
     unlistenOs?.();
     unlistenPeek?.();
     unlistenAi?.();
     unlistenCursor?.();
     unlistenHotkey?.();
+    unlistenCaptureHotkey?.();
+    unlistenCaptureReady?.();
+    unlistenCaptureError?.();
     window.removeEventListener("keydown", handleGlobalKey);
     window.removeEventListener("blur", handleWindowBlur);
   });
@@ -706,7 +854,11 @@
 <main>
   <NotchShell
     {notchState}
-    pauseCollapse={inputFocused || sliderDragging || keyboardMode}
+    pauseCollapse={inputFocused ||
+      sliderDragging ||
+      keyboardMode ||
+      captureMode === "preview" ||
+      captureMode === "discarded"}
     backgroundStyle={activeWash}
     onStateChange={handleShellStateChange}
   >
@@ -748,6 +900,33 @@
         primaryLabel="Dismiss"
         onPrimary={handleBannerDismiss}
         onSecondary={handleBannerSnooze}
+      />
+    {:else if notchState === "capture" && captureMode === "preview" && captureItem}
+      <CapturePreview
+        imageUrl={captureUrl(captureItem.path)}
+        width={captureItem.width}
+        height={captureItem.height}
+        sizeBytes={captureItem.size_bytes}
+        mode="preview"
+        error={captureError}
+        shelfCount={shelfStats.count}
+        maxItems={shelfStats.max_items}
+        onSave={handleSaveCapture}
+        onDiscard={handleDiscardCapture}
+        onUndo={() => {}}
+      />
+    {:else if notchState === "capture" && captureMode === "discarded"}
+      <CapturePreview
+        imageUrl=""
+        width={0}
+        height={0}
+        sizeBytes={0}
+        mode="discarded"
+        shelfCount={0}
+        maxItems={20}
+        onSave={() => {}}
+        onDiscard={() => {}}
+        onUndo={handleUndoDiscard}
       />
     {:else if notchState === "expanded"}
       <ExpandedShell
