@@ -84,17 +84,21 @@
   let captureItem = $state<CaptureReadyPayload | null>(null);
   let captureError = $state("");
   let captureStarting = false;
+  let captureSaving = $state(false);
+  let captureDiscarding = $state(false);
   let discardTimer: ReturnType<typeof setTimeout> | null = null;
   let shelfItems = $state<ShelfRow[]>([]);
   let shelfError = $state("");
   let shelfStatus = $state("");
   let exportingUuid = $state<string | null>(null);
   let shelfStatusTimer: ReturnType<typeof setTimeout> | null = null;
+  let shelfEmptyTimer: ReturnType<typeof setTimeout> | null = null;
   let dragActive = false;
   let dragPaths = $state<string[]>([]);
   let dropValidation = $state<DropValidation | null>(null);
   let dropError = $state("");
   let dropResetTimer: ReturnType<typeof setTimeout> | null = null;
+  let dropValidationSeq = 0;
   let returnState: NotchState = "idle";
   let shelfStats = $state<ShelfStatsView>({
     count: 0,
@@ -634,9 +638,10 @@
     setTimeout(focusKeyboardTarget, 420);
   }
 
-  function captureUrl(path: string): string {
+  function captureUrl(path: string, version?: number | string): string {
     try {
-      return convertFileSrc(path);
+      const url = convertFileSrc(path);
+      return version === undefined ? url : `${url}?v=${version}`;
     } catch {
       return path;
     }
@@ -680,6 +685,32 @@
     }
   }
 
+  function clearShelfStatusMessage() {
+    shelfStatus = "";
+    if (shelfStatusTimer) {
+      clearTimeout(shelfStatusTimer);
+      shelfStatusTimer = null;
+    }
+  }
+
+  function clearShelfEmptyTimer() {
+    if (shelfEmptyTimer) {
+      clearTimeout(shelfEmptyTimer);
+      shelfEmptyTimer = null;
+    }
+  }
+
+  function scheduleShelfEmptyClose() {
+    clearShelfEmptyTimer();
+    if (notchState !== "shelf" || shelfItems.length > 0 || exportingUuid) return;
+    shelfEmptyTimer = setTimeout(() => {
+      shelfEmptyTimer = null;
+      if (notchState === "shelf" && shelfItems.length === 0 && !exportingUuid) {
+        closeShelf();
+      }
+    }, 2000);
+  }
+
   async function fetchShelf() {
     const list = await safeInvoke<ShelfItemView[]>("shelf_list");
     const stats = await safeInvoke<ShelfStatsView>("shelf_stats");
@@ -689,6 +720,7 @@
         file_url: captureUrl(item.file_path),
         thumb_url: item.thumb_path ? captureUrl(item.thumb_path) : null,
       }));
+      if (shelfItems.length > 0) clearShelfEmptyTimer();
     }
     if (stats) shelfStats = stats;
   }
@@ -696,11 +728,7 @@
   async function handleExportShelf(uuid: string) {
     if (exportingUuid || notchState !== "shelf") return;
     shelfError = "";
-    shelfStatus = "";
-    if (shelfStatusTimer) {
-      clearTimeout(shelfStatusTimer);
-      shelfStatusTimer = null;
-    }
+    clearShelfStatusMessage();
     exportingUuid = uuid;
     try {
       try {
@@ -722,6 +750,7 @@
         void safeInvoke("set_notch_focusable", { focusable: true });
         await tick();
         document.querySelector<HTMLElement>(".shelf-panel .icon-btn")?.focus();
+        scheduleShelfEmptyClose();
       }
     }
   }
@@ -737,6 +766,8 @@
     captureMode = null;
     captureItem = null;
     captureError = "";
+    captureSaving = false;
+    captureDiscarding = false;
     releaseUtilityFocus();
     peekData = {
       icon: "close",
@@ -752,6 +783,8 @@
     captureMode = null;
     captureItem = null;
     captureError = "";
+    captureSaving = false;
+    captureDiscarding = false;
     if (discardTimer) {
       clearTimeout(discardTimer);
       discardTimer = null;
@@ -774,6 +807,8 @@
 
   function handleCaptureReady(payload: CaptureReadyPayload) {
     captureStarting = false;
+    captureSaving = false;
+    captureDiscarding = false;
     captureItem = payload;
     captureMode = "preview";
     captureError = "";
@@ -790,22 +825,30 @@
   }
 
   async function handleSaveCapture() {
-    if (!captureItem) return;
+    if (!captureItem || captureSaving || captureDiscarding) return;
+    captureSaving = true;
+    captureError = "";
     try {
       await safeInvoke("shelf_save_capture");
     } catch {
       captureError = "Couldn't save — try again.";
+      captureSaving = false;
       return;
     }
+    captureSaving = false;
     returnToResting();
     void fetchShelf().catch(() => {});
   }
 
   function handleDiscardCapture() {
-    if (!captureItem) return;
+    if (!captureItem || captureSaving || captureDiscarding) return;
+    captureError = "";
     captureMode = "discarded";
     if (discardTimer) clearTimeout(discardTimer);
-    discardTimer = setTimeout(() => void finishDiscard(), 5000);
+    discardTimer = setTimeout(() => {
+      discardTimer = null;
+      void finishDiscard();
+    }, 5000);
     void tick().then(() => {
       document.querySelector<HTMLElement>(".capture-save")?.focus();
     });
@@ -816,31 +859,46 @@
       clearTimeout(discardTimer);
       discardTimer = null;
     }
-    await safeInvoke("shelf_discard_capture");
+    if (captureDiscarding || captureMode !== "discarded") return;
+    captureDiscarding = true;
+    captureError = "";
+    try {
+      await safeInvoke("shelf_discard_capture");
+    } catch {
+      captureDiscarding = false;
+      captureError = "Couldn't discard — Esc to retry.";
+      return;
+    }
+    captureDiscarding = false;
     returnToResting();
   }
 
   function handleUndoDiscard() {
+    if (captureDiscarding) return;
     if (discardTimer) {
       clearTimeout(discardTimer);
       discardTimer = null;
     }
+    captureError = "";
     captureMode = "preview";
     void tick().then(() => {
       document.querySelector<HTMLElement>(".capture-save")?.focus();
     });
   }
 
-  async function validateDrop(paths: string[]) {
+  async function validateDrop(paths: string[], seq: number) {
     try {
       const validation = await safeInvoke<DropValidation>("shelf_validate_drop", { paths });
+      if (seq !== dropValidationSeq || captureMode !== "drop") return;
       if (validation) dropValidation = validation;
     } catch {
+      if (seq !== dropValidationSeq || captureMode !== "drop") return;
       dropError = "Couldn't read the dropped files.";
     }
   }
 
   function resetDrop() {
+    dropValidationSeq += 1;
     if (dropResetTimer) {
       clearTimeout(dropResetTimer);
       dropResetTimer = null;
@@ -876,7 +934,8 @@
     dropError = "";
     captureMode = "drop";
     notchState = "capture";
-    void validateDrop(paths);
+    dropValidationSeq += 1;
+    void validateDrop(paths, dropValidationSeq);
   }
 
   function handleDragLeave() {
@@ -888,6 +947,7 @@
 
   async function handleDrop(paths: string[]) {
     if (!dragActive) return;
+    dropValidationSeq += 1;
     dragActive = false;
     try {
       await safeInvoke("shelf_add_files", { paths });
@@ -910,6 +970,7 @@
     captureMode = null;
     notchState = "shelf";
     shelfError = "";
+    clearShelfStatusMessage();
     void safeInvoke("set_notch_focusable", { focusable: true });
     await tick();
     document.querySelector<HTMLElement>(".shelf-panel .icon-btn")?.focus();
@@ -917,6 +978,8 @@
 
   async function handleOpenShelf() {
     shelfError = "";
+    clearShelfStatusMessage();
+    clearShelfEmptyTimer();
     await fetchShelf().catch(() => {
       shelfError = "Couldn't load the shelf.";
     });
@@ -924,16 +987,14 @@
     void safeInvoke("set_notch_focusable", { focusable: true });
     await tick();
     document.querySelector<HTMLElement>(".shelf-panel .icon-btn")?.focus();
+    scheduleShelfEmptyClose();
   }
 
   function closeShelf() {
     if (exportingUuid) return;
     shelfError = "";
-    shelfStatus = "";
-    if (shelfStatusTimer) {
-      clearTimeout(shelfStatusTimer);
-      shelfStatusTimer = null;
-    }
+    clearShelfStatusMessage();
+    clearShelfEmptyTimer();
     releaseUtilityFocus();
     notchState = restingState();
     showNextDue();
@@ -941,6 +1002,7 @@
 
   async function handleRemoveShelf(uuid: string) {
     if (exportingUuid) return;
+    clearShelfStatusMessage();
     try {
       await safeInvoke("shelf_remove_item", { uuid });
       await fetchShelf();
@@ -952,6 +1014,7 @@
 
   async function handleClearShelf() {
     if (exportingUuid) return;
+    clearShelfStatusMessage();
     try {
       await safeInvoke("shelf_clear");
       await fetchShelf();
@@ -967,7 +1030,7 @@
     if (notchState === "capture") {
       event.preventDefault();
       if (captureMode === "preview") {
-        handleDiscardCapture();
+        if (!captureSaving && !captureDiscarding) handleDiscardCapture();
       } else if (captureMode === "discarded") {
         void finishDiscard();
       } else if (captureMode === "drop") {
@@ -1138,6 +1201,7 @@
     if (discardTimer) clearTimeout(discardTimer);
     if (dropResetTimer) clearTimeout(dropResetTimer);
     if (shelfStatusTimer) clearTimeout(shelfStatusTimer);
+    if (shelfEmptyTimer) clearTimeout(shelfEmptyTimer);
     unlistenDue?.();
     unlistenOs?.();
     unlistenPeek?.();
@@ -1214,7 +1278,7 @@
       />
     {:else if notchState === "capture" && captureMode === "preview" && captureItem}
       <CapturePreview
-        imageUrl={captureUrl(captureItem.path)}
+        imageUrl={captureUrl(captureItem.path, captureItem.generation)}
         width={captureItem.width}
         height={captureItem.height}
         sizeBytes={captureItem.size_bytes}
@@ -1222,6 +1286,7 @@
         error={captureError}
         shelfCount={captureShelfFull ? shelfStats.max_items : shelfStats.count}
         maxItems={shelfStats.max_items}
+        saving={captureSaving || captureDiscarding}
         onSave={handleSaveCapture}
         onDiscard={handleDiscardCapture}
         onUndo={() => {}}
@@ -1233,8 +1298,10 @@
         height={0}
         sizeBytes={0}
         mode="discarded"
+        error={captureError}
         shelfCount={0}
         maxItems={20}
+        saving={captureSaving || captureDiscarding}
         onSave={() => {}}
         onDiscard={() => {}}
         onUndo={handleUndoDiscard}
