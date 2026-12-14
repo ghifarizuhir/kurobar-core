@@ -5,6 +5,7 @@ pub mod crash;
 pub mod hub;
 pub mod platform;
 pub mod shelf;
+pub mod shortcuts;
 pub mod storage;
 pub mod sync;
 pub mod voice;
@@ -127,12 +128,21 @@ pub fn run() {
                         .build(),
                 )?;
 
-                if let Err(err) = app.global_shortcut().register("ctrl+alt+space") {
-                    eprintln!("[PERF][HOTKEY] register failed: {err}");
-                }
-                if let Err(err) = app.global_shortcut().register("ctrl+alt+s") {
-                    eprintln!("[PERF][HOTKEY] register failed: {err}");
-                }
+                let notch_ok = match app.global_shortcut().register("ctrl+alt+space") {
+                    Ok(()) => true,
+                    Err(err) => {
+                        eprintln!("[PERF][HOTKEY] register failed: {err}");
+                        false
+                    }
+                };
+                let screenshot_ok = match app.global_shortcut().register("ctrl+alt+s") {
+                    Ok(()) => true,
+                    Err(err) => {
+                        eprintln!("[PERF][HOTKEY] register failed: {err}");
+                        false
+                    }
+                };
+                app.manage(shortcuts::ShortcutState::new(notch_ok, screenshot_ok));
             }
 
             Ok(())
@@ -157,6 +167,7 @@ pub fn run() {
             storage::snooze_reminder,
             storage::dismiss_reminder,
             storage::restore_reminder,
+            shortcuts::shortcut_status,
             shelf::shelf_list,
             shelf::shelf_stats,
             shelf::shelf_save_capture,

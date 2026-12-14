@@ -639,6 +639,39 @@
     }
   }
 
+  interface ShortcutStatus {
+    notch: boolean;
+    screenshot: boolean;
+  }
+
+  async function showShortcutNotice() {
+    try {
+      const status = await safeInvoke<ShortcutStatus>("shortcut_status");
+      if (!status || (status.notch && status.screenshot)) return;
+      if (
+        notchState !== "idle" ||
+        inputFocused ||
+        dueBanner ||
+        dueQueue.length > 0
+      ) {
+        return;
+      }
+      const screenshotFailed = !status.screenshot;
+      peekData = {
+        icon: "close",
+        label: screenshotFailed
+          ? "Screenshot shortcut unavailable"
+          : "Notch shortcut unavailable",
+        value: screenshotFailed ? "Ctrl+Alt+S in use" : "Ctrl+Alt+Space in use",
+        accent: "var(--status-red)",
+      };
+      notchState = "peek";
+      scheduleTransientReset(3000);
+    } catch {
+      // Shortcut status is optional; capture reports failures when used.
+    }
+  }
+
   async function fetchShelf() {
     const list = await safeInvoke<ShelfItemView[]>("shelf_list");
     const stats = await safeInvoke<ShelfStatsView>("shelf_stats");
@@ -1040,6 +1073,7 @@
     void fetchShelf().catch(() => {});
     window.addEventListener("keydown", handleGlobalKey);
     window.addEventListener("blur", handleWindowBlur);
+    void showShortcutNotice();
   });
 
   onDestroy(() => {
