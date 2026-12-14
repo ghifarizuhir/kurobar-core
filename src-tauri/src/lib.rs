@@ -3,6 +3,7 @@ pub mod config;
 pub mod crash;
 pub mod hub;
 pub mod platform;
+pub mod shelf;
 pub mod storage;
 pub mod sync;
 pub mod voice;
@@ -40,6 +41,20 @@ pub fn run() {
                 conn: Arc::new(Mutex::new(conn)),
             });
             storage::spawn_reminder_scheduler(app.handle().clone());
+
+            app.manage(shelf::ShelfState::new(app_data.clone()));
+            if let Err(err) = shelf::ensure_dirs(&app_data) {
+                eprintln!("[PERF][SHELF] ensure dirs failed: {err}");
+            }
+            {
+                let storage = app.state::<storage::StorageState>();
+                let shelf = app.state::<shelf::ShelfState>();
+                if let Ok(mut conn) = storage.conn.lock() {
+                    if let Err(err) = shelf::reconcile(&mut conn, &shelf) {
+                        eprintln!("[PERF][SHELF] reconcile failed: {err}");
+                    }
+                };
+            }
 
             app.manage(sync::SyncState::new(app_data.clone()));
             sync::spawn_sync_loop(app.handle().clone());
@@ -109,6 +124,14 @@ pub fn run() {
             storage::snooze_reminder,
             storage::dismiss_reminder,
             storage::restore_reminder,
+            shelf::shelf_list,
+            shelf::shelf_stats,
+            shelf::shelf_save_capture,
+            shelf::shelf_discard_capture,
+            shelf::shelf_validate_drop,
+            shelf::shelf_add_files,
+            shelf::shelf_remove_item,
+            shelf::shelf_clear,
             sync::sync_status,
             sync::sync_pair_start,
             sync::sync_pair_status,

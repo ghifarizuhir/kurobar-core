@@ -7,11 +7,12 @@ use tauri::{AppHandle, Emitter, Manager};
 // schema, migrations, parser, and outbox. This module is only the Tauri
 // adapter: shared state, commands, and the reminder scheduler.
 pub use kurobar_store::{
-    add_note_item_db, add_reminder_db, collect_due_reminders_db, delete_note_item_db,
-    dismiss_reminder_db, get_note_db, init_connection, list_notes_db, list_reminders_db, now_unix,
-    parse_reminder_input, restore_reminder_db, save_note_db, snooze_reminder_db,
-    update_note_item_db, NoteData,
-    NoteItem, ParsedReminder, ReminderItem,
+    add_note_item_db, add_reminder_db, add_shelf_items_db, clear_shelf_items_db,
+    collect_due_reminders_db, delete_note_item_db, dismiss_reminder_db, get_note_db,
+    init_connection, list_notes_db, list_reminders_db, list_shelf_items_db, now_unix,
+    parse_reminder_input, remove_shelf_item_db, restore_reminder_db, save_note_db,
+    shelf_item_by_uuid_db, shelf_stats_db, snooze_reminder_db, update_note_item_db, NewShelfItem,
+    NoteData, NoteItem, ParsedReminder, ReminderItem, ShelfItem, ShelfStats,
 };
 
 pub struct StorageState {
