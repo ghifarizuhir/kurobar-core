@@ -87,6 +87,9 @@
   let discardTimer: ReturnType<typeof setTimeout> | null = null;
   let shelfItems = $state<ShelfRow[]>([]);
   let shelfError = $state("");
+  let shelfStatus = $state("");
+  let exportingUuid = $state<string | null>(null);
+  let shelfStatusTimer: ReturnType<typeof setTimeout> | null = null;
   let dragActive = false;
   let dragPaths = $state<string[]>([]);
   let dropValidation = $state<DropValidation | null>(null);
@@ -644,6 +647,11 @@
     screenshot: boolean;
   }
 
+  interface ShelfExportResult {
+    saved: boolean;
+    file_name: string | null;
+  }
+
   async function showShortcutNotice() {
     try {
       const status = await safeInvoke<ShortcutStatus>("shortcut_status");
@@ -683,6 +691,39 @@
       }));
     }
     if (stats) shelfStats = stats;
+  }
+
+  async function handleExportShelf(uuid: string) {
+    if (exportingUuid || notchState !== "shelf") return;
+    shelfError = "";
+    shelfStatus = "";
+    if (shelfStatusTimer) {
+      clearTimeout(shelfStatusTimer);
+      shelfStatusTimer = null;
+    }
+    exportingUuid = uuid;
+    try {
+      try {
+        const result = await safeInvoke<ShelfExportResult>("shelf_export_item", { uuid });
+        if (result?.saved) {
+          shelfStatus = "Saved a copy";
+          shelfStatusTimer = setTimeout(() => {
+            shelfStatusTimer = null;
+            shelfStatus = "";
+          }, 2500);
+        }
+      } catch (error) {
+        shelfError = typeof error === "string" ? error : "Couldn't save a copy.";
+      }
+      await fetchShelf().catch(() => {});
+    } finally {
+      exportingUuid = null;
+      if (notchState === "shelf") {
+        void safeInvoke("set_notch_focusable", { focusable: true });
+        await tick();
+        document.querySelector<HTMLElement>(".shelf-panel .icon-btn")?.focus();
+      }
+    }
   }
 
   function releaseUtilityFocus() {
@@ -823,7 +864,7 @@
   }
 
   function handleDragEnter(paths: string[]) {
-    if (!canAcceptDrop(notchState)) return;
+    if (exportingUuid || !canAcceptDrop(notchState)) return;
     if (dropResetTimer) {
       clearTimeout(dropResetTimer);
       dropResetTimer = null;
@@ -886,13 +927,20 @@
   }
 
   function closeShelf() {
+    if (exportingUuid) return;
     shelfError = "";
+    shelfStatus = "";
+    if (shelfStatusTimer) {
+      clearTimeout(shelfStatusTimer);
+      shelfStatusTimer = null;
+    }
     releaseUtilityFocus();
     notchState = restingState();
     showNextDue();
   }
 
   async function handleRemoveShelf(uuid: string) {
+    if (exportingUuid) return;
     try {
       await safeInvoke("shelf_remove_item", { uuid });
       await fetchShelf();
@@ -903,6 +951,7 @@
   }
 
   async function handleClearShelf() {
+    if (exportingUuid) return;
     try {
       await safeInvoke("shelf_clear");
       await fetchShelf();
@@ -929,6 +978,7 @@
       return;
     }
     if (notchState === "shelf") {
+      if (exportingUuid) return;
       event.preventDefault();
       closeShelf();
       return;
@@ -947,6 +997,7 @@
 
   function handleWindowBlur() {
     if (notchState === "shelf") {
+      if (exportingUuid) return;
       closeShelf();
       return;
     }
@@ -1086,6 +1137,7 @@
     if (undoTimer) clearTimeout(undoTimer);
     if (discardTimer) clearTimeout(discardTimer);
     if (dropResetTimer) clearTimeout(dropResetTimer);
+    if (shelfStatusTimer) clearTimeout(shelfStatusTimer);
     unlistenDue?.();
     unlistenOs?.();
     unlistenPeek?.();
@@ -1109,7 +1161,8 @@
       sliderDragging ||
       keyboardMode ||
       captureMode === "preview" ||
-      captureMode === "discarded"}
+      captureMode === "discarded" ||
+      exportingUuid !== null}
     backgroundStyle={activeWash}
     onStateChange={handleShellStateChange}
   >
@@ -1193,6 +1246,9 @@
         items={shelfItems}
         stats={shelfStats}
         error={shelfError}
+        status={shelfStatus}
+        exportingUuid={exportingUuid}
+        onExport={handleExportShelf}
         onRemove={handleRemoveShelf}
         onClear={handleClearShelf}
         onClose={closeShelf}

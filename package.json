@@ -12,7 +12,7 @@
   },
   "dependencies": {
     "@tauri-apps/api": "^2.2.0",
-    "kurobar-ui": "https://github.com/ghifarizuhir/kurobar-ui/archive/refs/tags/v0.5.2.tar.gz"
+    "kurobar-ui": "https://github.com/ghifarizuhir/kurobar-ui/archive/refs/tags/v0.5.3.tar.gz"
   },
   "devDependencies": {
     "@sveltejs/vite-plugin-svelte": "^5.0.0",
