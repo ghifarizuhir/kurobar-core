@@ -57,6 +57,7 @@
   let reminders = $state<ReminderItem[]>([]);
   let dueBanner = $state<ReminderItem | null>(null);
   let dueQueue = $state<ReminderItem[]>([]);
+  let undoItem = $state<ReminderItem | null>(null);
   let bannerError = $state("");
   let aiTools = $state<AiToolQuota[]>([]);
   let theme = $state<"classic" | "instrument">("classic");
@@ -213,6 +214,7 @@
 
   let transientTimer: ReturnType<typeof setTimeout> | null = null;
   let collapseTimer: ReturnType<typeof setTimeout> | null = null;
+  let undoTimer: ReturnType<typeof setTimeout> | null = null;
   let isCollapsing = $state(false);
   let unlistenDue: (() => void) | null = null;
   let unlistenOs: (() => void) | null = null;
@@ -296,9 +298,9 @@
   }
 
   function enqueueDue(item: ReminderItem) {
-    if (dueBanner?.id === item.id) return;
+    if (dueBanner?.id === item.id || undoItem?.id === item.id) return;
     if (dueQueue.some((queued) => queued.id === item.id)) return;
-    if (!dueBanner && notchState !== "expanded" && !inputFocused) {
+    if (!dueBanner && !undoItem && notchState !== "expanded" && !inputFocused) {
       presentDue(item);
       return;
     }
@@ -306,7 +308,7 @@
   }
 
   function showNextDue() {
-    if (dueBanner || inputFocused || notchState === "expanded") return;
+    if (dueBanner || undoItem || inputFocused || notchState === "expanded") return;
     const [next, ...rest] = dueQueue;
     if (!next) return;
     dueQueue = rest;
@@ -381,23 +383,70 @@
     }
   }
 
-  async function handleBannerOk() {
-    if (!dueBanner) return;
-    bannerError = "";
-    const id = dueBanner.id;
-    try {
-      await safeInvoke("dismiss_reminder", { id });
-    } catch {
-      bannerError = "Couldn't save — try again.";
-      return;
+  function finishUndoWindow() {
+    if (undoTimer) {
+      clearTimeout(undoTimer);
+      undoTimer = null;
     }
-    reminders = reminders.filter((r) => r.id !== id);
-    dueBanner = null;
+    undoItem = null;
+    bannerError = "";
     showNextDue();
+    void tick().then(() => {
+      if (keyboardMode) focusKeyboardTarget();
+    });
     if (!dueBanner && notchState === "task") {
       notchState = restingState();
       if (keyboardMode) exitKeyboardMode();
     }
+  }
+
+  async function handleBannerDismiss() {
+    if (!dueBanner) return;
+    bannerError = "";
+    const item = dueBanner;
+    try {
+      await safeInvoke("dismiss_reminder", { id: item.id });
+    } catch {
+      bannerError = "Couldn't save — try again.";
+      return;
+    }
+    reminders = reminders.filter((r) => r.id !== item.id);
+    dueBanner = null;
+    undoItem = item;
+    if (undoTimer) clearTimeout(undoTimer);
+    undoTimer = setTimeout(finishUndoWindow, 5000);
+    await tick();
+    if (keyboardMode) focusKeyboardTarget();
+  }
+
+  async function handleUndoDismiss() {
+    if (!undoItem) return;
+    bannerError = "";
+    const item = undoItem;
+    try {
+      await safeInvoke("restore_reminder", { id: item.id });
+    } catch {
+      if (undoTimer) {
+        clearTimeout(undoTimer);
+        undoTimer = null;
+      }
+      bannerError = "Couldn't restore — try again.";
+      return;
+    }
+    if (undoTimer) {
+      clearTimeout(undoTimer);
+      undoTimer = null;
+    }
+    undoItem = null;
+    dueBanner = item;
+    try {
+      const list = await safeInvoke<ReminderItem[]>("list_reminders");
+      if (list) reminders = list;
+    } catch {
+      // The restore already succeeded; the local list can wait for the next refetch.
+    }
+    await tick();
+    if (keyboardMode) focusKeyboardTarget();
   }
 
   async function handleBannerSnooze() {
@@ -446,7 +495,11 @@
     inputFocused = false;
     activeTool = "settings";
     if (notchState !== "expanded") notchState = "expanded";
-    await safeInvoke("set_notch_focusable", { focusable: true });
+    try {
+      await safeInvoke("set_notch_focusable", { focusable: true });
+    } catch {
+      // The window can still be focused by the hotkey path.
+    }
     await tick();
     document.querySelector<HTMLInputElement>(".settings-panel .key-input")?.focus();
   }
@@ -455,7 +508,11 @@
     inputFocused = false;
     activeTool = "notes";
     if (notchState !== "expanded") notchState = "expanded";
-    await safeInvoke("set_notch_focusable", { focusable: true });
+    try {
+      await safeInvoke("set_notch_focusable", { focusable: true });
+    } catch {
+      // The window can still be focused by the hotkey path.
+    }
     await tick();
     document.querySelector<HTMLInputElement>(".notes-panel .composer-input")?.focus();
   }
@@ -493,7 +550,7 @@
   function focusKeyboardTarget() {
     if (!keyboardMode) return;
     const selector =
-      dueBanner && notchState === "task"
+      notchState === "task"
         ? ".task-banner .pill.primary"
         : ".expanded-header .icon-btn[tabindex='0']";
     document.querySelector<HTMLElement>(selector)?.focus();
@@ -508,8 +565,7 @@
       hotkeyOpeningTimer = null;
     }, 800);
     setKeyboardMode(true);
-    await safeInvoke("set_notch_focusable", { focusable: true });
-    window.focus();
+    void safeInvoke("set_notch_focusable", { focusable: true });
 
     if (notchState !== "expanded" && notchState !== "task") {
       notchState = "expanded";
@@ -635,6 +691,7 @@
     if (collapseTimer) clearTimeout(collapseTimer);
     if (hotkeyOpeningTimer) clearTimeout(hotkeyOpeningTimer);
     if (blurTimer) clearTimeout(blurTimer);
+    if (undoTimer) clearTimeout(undoTimer);
     unlistenDue?.();
     unlistenOs?.();
     unlistenPeek?.();
@@ -671,12 +728,25 @@
         value={peekData.value}
         accentColor={peekData.accent}
       />
+    {:else if notchState === "task" && undoItem}
+      <TaskBanner
+        title="Reminder dismissed"
+        subtitle={undoItem.title}
+        tone="blue"
+        error={bannerError}
+        primaryLabel="Undo"
+        secondaryLabel={null}
+        onPrimary={handleUndoDismiss}
+      />
     {:else if notchState === "task" && dueBanner}
       <TaskBanner
         title={dueBanner.title}
-        subtitle={`Reminder · ${dueBanner.formatted_due}`}
+        subtitle={`Reminder · ${dueBanner.formatted_due}${
+          dueQueue.length > 0 ? ` · ${dueQueue.length + 1} due` : ""
+        }`}
         error={bannerError}
-        onPrimary={handleBannerOk}
+        primaryLabel="Dismiss"
+        onPrimary={handleBannerDismiss}
         onSecondary={handleBannerSnooze}
       />
     {:else if notchState === "expanded"}
@@ -764,6 +834,7 @@
     justify-content: center;
     align-items: flex-start;
   }
+
 
 
 

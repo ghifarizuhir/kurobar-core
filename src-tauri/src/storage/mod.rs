@@ -9,7 +9,8 @@ use tauri::{AppHandle, Emitter, Manager};
 pub use kurobar_store::{
     add_note_item_db, add_reminder_db, collect_due_reminders_db, delete_note_item_db,
     dismiss_reminder_db, get_note_db, init_connection, list_notes_db, list_reminders_db, now_unix,
-    parse_reminder_input, save_note_db, snooze_reminder_db, update_note_item_db, NoteData,
+    parse_reminder_input, restore_reminder_db, save_note_db, snooze_reminder_db,
+    update_note_item_db, NoteData,
     NoteItem, ParsedReminder, ReminderItem,
 };
 
@@ -110,4 +111,10 @@ pub fn snooze_reminder(state: tauri::State<StorageState>, id: i64) -> Result<(),
 pub fn dismiss_reminder(state: tauri::State<StorageState>, id: i64) -> Result<(), String> {
     let mut conn = state.conn.lock().map_err(|e| e.to_string())?;
     dismiss_reminder_db(&mut conn, id, now_unix())
+}
+
+#[tauri::command]
+pub fn restore_reminder(state: tauri::State<StorageState>, id: i64) -> Result<(), String> {
+    let mut conn = state.conn.lock().map_err(|e| e.to_string())?;
+    restore_reminder_db(&mut conn, id, now_unix())
 }

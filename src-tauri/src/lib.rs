@@ -76,6 +76,7 @@ pub fn run() {
                                 let _ = window.set_focusable(true);
                                 let _ = window.show();
                                 let _ = window.set_focus();
+                                let _ = window.as_ref().set_focus();
                             }
                             let _ = app.emit("notch-hotkey", ());
                         })
@@ -107,6 +108,7 @@ pub fn run() {
             storage::add_reminder,
             storage::snooze_reminder,
             storage::dismiss_reminder,
+            storage::restore_reminder,
             sync::sync_status,
             sync::sync_pair_start,
             sync::sync_pair_status,
