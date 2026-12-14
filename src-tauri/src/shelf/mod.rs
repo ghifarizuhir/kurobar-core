@@ -555,13 +555,13 @@ fn set_dir_mode(path: &Path) {
 fn set_dir_mode(_path: &Path) {}
 
 #[cfg(unix)]
-fn set_file_mode(path: &Path) {
+pub(crate) fn set_file_mode(path: &Path) {
     use std::os::unix::fs::PermissionsExt;
     let _ = fs::set_permissions(path, fs::Permissions::from_mode(0o600));
 }
 
 #[cfg(not(unix))]
-fn set_file_mode(_path: &Path) {}
+pub(crate) fn set_file_mode(_path: &Path) {}
 
 #[tauri::command]
 pub fn shelf_list(

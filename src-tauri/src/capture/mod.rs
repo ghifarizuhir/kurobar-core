@@ -3,7 +3,8 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Mutex;
 use std::time::Duration;
 
-use screenshots::Screen;
+mod grab;
+
 use serde::{Deserialize, Serialize};
 use tauri::{
     AppHandle, Emitter, Manager, PhysicalPosition, PhysicalSize, State, WebviewUrl,
@@ -34,6 +35,7 @@ pub struct CaptureReady {
     pub width: u32,
     pub height: u32,
     pub size_bytes: u64,
+    pub generation: u64,
 }
 
 pub struct CaptureState {
@@ -225,24 +227,30 @@ pub async fn capture_start(
     let cursor_x = cursor.x.round() as i32;
     let cursor_y = cursor.y.round() as i32;
     let monitors = main.available_monitors().unwrap_or_default();
-    let monitor = monitors
+    let bounds: Vec<CaptureRect> = monitors
         .iter()
-        .find(|monitor| {
+        .map(|monitor| {
             let pos = monitor.position();
             let size = monitor.size();
-            cursor_x >= pos.x
-                && cursor_x < pos.x + size.width as i32
-                && cursor_y >= pos.y
-                && cursor_y < pos.y + size.height as i32
+            CaptureRect {
+                x: pos.x,
+                y: pos.y,
+                width: size.width,
+                height: size.height,
+            }
         })
-        .cloned()
+        .collect();
+    let monitor = grab::monitor_under_cursor(cursor_x, cursor_y, &bounds)
+        .and_then(|index| monitors.get(index).cloned())
         .or_else(|| main.current_monitor().ok().flatten())
         .ok_or_else(|| "No monitor found under the cursor.".to_string())?;
     let work = *monitor.work_area();
-    let work_x = work.position.x;
-    let work_y = work.position.y;
-    let work_width = work.size.width;
-    let work_height = work.size.height;
+    let work_rect = CaptureRect {
+        x: work.position.x,
+        y: work.position.y,
+        width: work.size.width,
+        height: work.size.height,
+    };
     let data_dir = state.data_dir.clone();
     ensure_dirs(&data_dir)?;
     let generation = state.generation.fetch_add(1, Ordering::SeqCst) + 1;
@@ -253,20 +261,12 @@ pub async fn capture_start(
     main.hide().map_err(|e| e.to_string())?;
     tokio::time::sleep(Duration::from_millis(80)).await;
 
-    let captured = match tauri::async_runtime::spawn_blocking(move || {
-        let screen = Screen::from_point(cursor_x, cursor_y).map_err(|e| e.to_string())?;
-        let info = screen.display_info;
-        let image = screen
-            .capture_area(
-                work_x - info.x,
-                work_y - info.y,
-                work_width,
-                work_height,
-            )
-            .map_err(|e| e.to_string())?;
+    let captured = match tauri::async_runtime::spawn_blocking(move || -> Result<(CaptureRect, PathBuf), String> {
+        let image = grab::capture_region(work_rect)?;
         let path = capture_dir(&data_dir).join("buffer.png");
         image.save(&path).map_err(|e| e.to_string())?;
-        Ok::<_, String>((work_x, work_y, work_width, work_height, path))
+        crate::shelf::set_file_mode(&path);
+        Ok((work_rect, path))
     })
     .await
     {
@@ -281,12 +281,12 @@ pub async fn capture_start(
         }
     };
 
-    let (x, y, width, height, path) = captured;
+    let (work_rect, path) = captured;
 
     let pending = PendingCapture {
         path: path.to_string_lossy().to_string(),
-        width,
-        height,
+        width: work_rect.width,
+        height: work_rect.height,
         generation,
     };
     let mut slot = match state.pending.lock() {
@@ -300,7 +300,14 @@ pub async fn capture_start(
     *slot = Some(pending.clone());
     drop(slot);
 
-    if let Err(error) = open_overlay(&app, x, y, width, height, generation) {
+    if let Err(error) = open_overlay(
+        &app,
+        work_rect.x,
+        work_rect.y,
+        work_rect.width,
+        work_rect.height,
+        generation,
+    ) {
         if let Ok(mut slot) = state.pending.lock() {
             slot.take();
         }
@@ -356,6 +363,7 @@ pub async fn capture_finish(
         .take()
         .ok_or_else(|| "No capture is ready.".to_string())?;
     let path = pending.path.clone();
+    let generation = pending.generation;
 
     let joined = tauri::async_runtime::spawn_blocking(move || -> Result<CaptureReady, String> {
         let image = image::open(&pending.path).map_err(|e| e.to_string())?;
@@ -379,6 +387,7 @@ pub async fn capture_finish(
             width: normalized.width,
             height: normalized.height,
             size_bytes,
+            generation,
         })
     })
     .await;
@@ -428,6 +437,19 @@ pub fn capture_cancel(app: AppHandle, state: State<CaptureState>) -> Result<(), 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(unix)]
+    #[test]
+    fn set_file_mode_restricts_capture_buffer() {
+        use std::os::unix::fs::PermissionsExt;
+        let path = std::env::temp_dir().join(format!("kurobar-buffer-{}.png", uuid::Uuid::new_v4()));
+        std::fs::write(&path, b"x").unwrap();
+        let _ = std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o644));
+        crate::shelf::set_file_mode(&path);
+        let mode = std::fs::metadata(&path).unwrap().permissions().mode();
+        let _ = std::fs::remove_file(&path);
+        assert_eq!(mode & 0o777, 0o600);
+    }
 
     #[test]
     fn normalize_rect_clamps_and_rejects_tiny_selections() {
