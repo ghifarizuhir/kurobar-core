@@ -69,8 +69,27 @@ pub fn normalize_rect(rect: CaptureRect, image_width: u32, image_height: u32) ->
     })
 }
 
+#[cfg(target_os = "linux")]
+fn focus_overlay(window: &tauri::WebviewWindow) {
+    use gtk::prelude::*;
+    if let Ok(gtk_window) = window.gtk_window() {
+        gtk_window.present();
+        if let Some(gdk_window) = gtk_window.window() {
+            gdk_window.focus(0);
+        }
+    }
+}
+
+#[cfg(not(target_os = "linux"))]
+fn focus_overlay(window: &tauri::WebviewWindow) {
+    let _ = window.set_focusable(true);
+    let _ = window.set_focus();
+    let _ = window.as_ref().set_focus();
+}
+
 fn show_main(app: &AppHandle) {
     if let Some(main) = app.get_webview_window("main") {
+        let _ = crate::window::position_top_center(&main);
         let _ = main.show();
         let _ = main.set_focusable(true);
         let _ = main.set_focus();
@@ -108,7 +127,7 @@ fn open_overlay(app: &AppHandle, x: i32, y: i32, width: u32, height: u32) -> Res
     .skip_taskbar(true)
     .resizable(false)
     .shadow(false)
-    .visible(false)
+    .visible(true)
     .focused(true)
     .build()
     .map_err(|e| e.to_string())?;
@@ -136,8 +155,7 @@ fn open_overlay(app: &AppHandle, x: i32, y: i32, width: u32, height: u32) -> Res
         if let Some(overlay) = app_for_fallback.get_webview_window("capture-overlay") {
             if !overlay.is_visible().unwrap_or(false) {
                 let _ = overlay.show();
-                let _ = overlay.set_focusable(true);
-                let _ = overlay.set_focus();
+                focus_overlay(&overlay);
             }
         }
     });
@@ -158,6 +176,25 @@ pub async fn capture_start(
     let cursor = main.cursor_position().map_err(|e| e.to_string())?;
     let cursor_x = cursor.x.round() as i32;
     let cursor_y = cursor.y.round() as i32;
+    let monitors = main.available_monitors().unwrap_or_default();
+    let monitor = monitors
+        .iter()
+        .find(|monitor| {
+            let pos = monitor.position();
+            let size = monitor.size();
+            cursor_x >= pos.x
+                && cursor_x < pos.x + size.width as i32
+                && cursor_y >= pos.y
+                && cursor_y < pos.y + size.height as i32
+        })
+        .cloned()
+        .or_else(|| main.current_monitor().ok().flatten())
+        .ok_or_else(|| "No monitor found under the cursor.".to_string())?;
+    let work = *monitor.work_area();
+    let work_x = work.position.x;
+    let work_y = work.position.y;
+    let work_width = work.size.width;
+    let work_height = work.size.height;
     let data_dir = state.data_dir.clone();
     ensure_dirs(&data_dir)?;
     if let Ok(mut pending) = state.pending.lock() {
@@ -170,15 +207,22 @@ pub async fn capture_start(
     let captured = tauri::async_runtime::spawn_blocking(move || {
         let screen = Screen::from_point(cursor_x, cursor_y).map_err(|e| e.to_string())?;
         let info = screen.display_info;
-        let image = screen.capture().map_err(|e| e.to_string())?;
+        let image = screen
+            .capture_area(
+                work_x - info.x,
+                work_y - info.y,
+                work_width,
+                work_height,
+            )
+            .map_err(|e| e.to_string())?;
         let path = capture_dir(&data_dir).join("buffer.png");
         image.save(&path).map_err(|e| e.to_string())?;
-        Ok::<_, String>((info, image.width(), image.height(), path))
+        Ok::<_, String>((work_x, work_y, work_width, work_height, path))
     })
     .await
     .map_err(|e| e.to_string())?;
 
-    let (info, width, height, path) = match captured {
+    let (x, y, width, height, path) = match captured {
         Ok(value) => value,
         Err(error) => {
             show_main(&app);
@@ -196,7 +240,7 @@ pub async fn capture_start(
         *slot = Some(pending.clone());
     }
 
-    if let Err(error) = open_overlay(&app, info.x, info.y, info.width, info.height) {
+    if let Err(error) = open_overlay(&app, x, y, width, height) {
         if let Ok(mut slot) = state.pending.lock() {
             slot.take();
         }
@@ -227,9 +271,14 @@ pub fn overlay_ready(app: AppHandle, state: State<CaptureState>) -> Result<(), S
     }
     if let Some(overlay) = app.get_webview_window("capture-overlay") {
         overlay.show().map_err(|e| e.to_string())?;
-        let _ = overlay.set_focusable(true);
-        let _ = overlay.set_focus();
-        let _ = overlay.as_ref().set_focus();
+        focus_overlay(&overlay);
+        let app_for_focus = app.clone();
+        tauri::async_runtime::spawn(async move {
+            tokio::time::sleep(Duration::from_millis(60)).await;
+            if let Some(window) = app_for_focus.get_webview_window("capture-overlay") {
+                focus_overlay(&window);
+            }
+        });
     }
     Ok(())
 }

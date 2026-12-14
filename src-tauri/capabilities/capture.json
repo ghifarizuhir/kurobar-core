@@ -3,5 +3,5 @@
   "identifier": "capture-overlay",
   "description": "Capability for the fullscreen capture overlay",
   "windows": ["capture-overlay"],
-  "permissions": ["core:default"]
+  "permissions": ["core:default", "core:window:allow-set-focus"]
 }

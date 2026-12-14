@@ -56,7 +56,18 @@ async function boot() {
   });
 
   const preload = new Image();
-  preload.onload = () => void safeInvoke("overlay_ready");
+  preload.onload = () => {
+    void safeInvoke("overlay_ready");
+    void (async () => {
+      try {
+        const { getCurrentWindow } = await import("@tauri-apps/api/window");
+        await getCurrentWindow().setFocus();
+      } catch {
+        // Rust already requested focus.
+      }
+      window.focus();
+    })();
+  };
   preload.onerror = () => void cancel();
   preload.src = imageUrl;
 }

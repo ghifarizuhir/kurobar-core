@@ -388,6 +388,7 @@ pub fn save_capture(
         .map_err(|e| e.to_string())?;
     let uuid = uuid::Uuid::now_v7().to_string();
     let stored_name = format!("{uuid}.png");
+    let display_name = format!("Screenshot {width}×{height}.png");
     let dest = shelf_dir(&shelf.data_dir).join(&stored_name);
     fs::rename(&buffer, &dest).map_err(|e| e.to_string())?;
     set_file_mode(&dest);
@@ -405,7 +406,7 @@ pub fn save_capture(
         uuid: &uuid,
         kind: "screenshot",
         stored_name: &stored_name,
-        display_name: &format!("Screenshot {now_ts}.png"),
+        display_name: &display_name,
         thumb_name: thumb_name.as_deref(),
         mime: Some("image/png"),
         size_bytes: size,
