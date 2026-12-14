@@ -12,6 +12,7 @@
     RemindersPanel,
     SettingsPanel,
     TaskBanner,
+    ToolsPanel,
     VoiceStage,
     VolumePeek,
     safeInvoke,
@@ -51,6 +52,7 @@
   let keyboardMode = $state(false);
   let hotkeyOpening = false;
   let hotkeyOpeningTimer: ReturnType<typeof setTimeout> | null = null;
+  let blurTimer: ReturnType<typeof setTimeout> | null = null;
   let sliderDragging = $state(false);
   let reminders = $state<ReminderItem[]>([]);
   let dueBanner = $state<ReminderItem | null>(null);
@@ -59,7 +61,7 @@
   let aiTools = $state<AiToolQuota[]>([]);
   let theme = $state<"classic" | "instrument">("classic");
   let aiQuotaAlerts = $state(true);
-  let hasOpenrouterKey = $state(true);
+  let hasOpenrouterKey = $state<boolean | null>(null);
   let miniMode = $state(false);
   let miniLookX = $state(0);
   let miniLookY = $state(0);
@@ -421,23 +423,48 @@
     }
   }
 
+  function toggleMiniMode() {
+    miniMode = !miniMode;
+    try {
+      localStorage.setItem("kurobar.miniMode", String(miniMode));
+    } catch {
+      // Mini mode is a local preference; storage may be unavailable.
+    }
+  }
+
   function askAgent() {
     inputFocused = false;
-    if (!hasOpenrouterKey) {
-      activeTool = "settings";
+    if (hasOpenrouterKey !== true) {
+      void openVoiceSettings();
       return;
     }
     activeTool = "home";
     autoListenNonce += 1;
   }
 
-  function openVoiceSettings() {
+  async function openVoiceSettings() {
     inputFocused = false;
     activeTool = "settings";
+    if (notchState !== "expanded") notchState = "expanded";
+    await safeInvoke("set_notch_focusable", { focusable: true });
+    await tick();
+    document.querySelector<HTMLInputElement>(".settings-panel .key-input")?.focus();
   }
 
-  function openHubNotes() {
-    void openHub("notes");
+  async function openTextNotes() {
+    inputFocused = false;
+    activeTool = "notes";
+    if (notchState !== "expanded") notchState = "expanded";
+    await safeInvoke("set_notch_focusable", { focusable: true });
+    await tick();
+    document.querySelector<HTMLInputElement>(".notes-panel .composer-input")?.focus();
+  }
+
+  function handleOpenHub() {
+    void openHub();
+    activeTool = "home";
+    inputFocused = false;
+    sliderDragging = false;
     notchState = restingState();
     showNextDue();
   }
@@ -451,6 +478,10 @@
     if (hotkeyOpeningTimer) {
       clearTimeout(hotkeyOpeningTimer);
       hotkeyOpeningTimer = null;
+    }
+    if (blurTimer) {
+      clearTimeout(blurTimer);
+      blurTimer = null;
     }
     setKeyboardMode(false);
     if (document.activeElement instanceof HTMLElement) {
@@ -506,16 +537,26 @@
 
   function handleWindowBlur() {
     if (!keyboardMode || hotkeyOpening) return;
-    keyboardMode = false;
-    setKeyboardMode(false);
-    void safeInvoke("set_notch_focusable", { focusable: false });
-    if (notchState === "expanded") {
-      notchState = restingState();
-      showNextDue();
-    }
+    if (blurTimer) clearTimeout(blurTimer);
+    blurTimer = setTimeout(() => {
+      blurTimer = null;
+      if (!keyboardMode || hotkeyOpening || document.hasFocus()) return;
+      keyboardMode = false;
+      setKeyboardMode(false);
+      void safeInvoke("set_notch_focusable", { focusable: false });
+      if (notchState === "expanded") {
+        notchState = restingState();
+        showNextDue();
+      }
+    }, 80);
   }
 
   onMount(async () => {
+    try {
+      miniMode = localStorage.getItem("kurobar.miniMode") === "true";
+    } catch {
+      // Mini mode stays at its default when storage is unavailable.
+    }
     try {
       const snap = await safeInvoke<OsSnapshot>("get_os_snapshot");
       if (snap) {
@@ -534,6 +575,7 @@
       }
     } catch {
       // Ignore; listeners still need to register below.
+      if (hasOpenrouterKey === null) hasOpenrouterKey = false;
     }
     try {
       const list = await safeInvoke<ReminderItem[]>("list_reminders");
@@ -592,6 +634,7 @@
     if (transientTimer) clearTimeout(transientTimer);
     if (collapseTimer) clearTimeout(collapseTimer);
     if (hotkeyOpeningTimer) clearTimeout(hotkeyOpeningTimer);
+    if (blurTimer) clearTimeout(blurTimer);
     unlistenDue?.();
     unlistenOs?.();
     unlistenPeek?.();
@@ -647,14 +690,6 @@
           inputFocused = false;
           sliderDragging = false;
         }}
-        onOpenHub={() => {
-          void openHub();
-          activeTool = "home";
-          inputFocused = false;
-          sliderDragging = false;
-          notchState = restingState();
-          showNextDue();
-        }}
         battery={os.battery}
         bluetooth={os.bluetooth}
         volume={os.volume}
@@ -668,14 +703,15 @@
             <NotesPanel
               onFocusChange={(f) => (inputFocused = f)}
               onAskAgent={askAgent}
-              voiceAvailable={hasOpenrouterKey}
+              voiceAvailable={hasOpenrouterKey === true}
             />
           {:else if activeTool === "reminders"}
             <RemindersPanel
               {reminders}
               onRemindersChange={(list) => (reminders = list)}
               onAskAgent={askAgent}
-              voiceAvailable={hasOpenrouterKey}
+              voiceAvailable={hasOpenrouterKey === true}
+              onFocusChange={(f) => (inputFocused = f)}
             />
           {:else if activeTool === "ai"}
             <AiUsagePanel tools={aiTools} />
@@ -687,9 +723,7 @@
               onThemeChange={applyTheme}
               onAlertsChange={(enabled) => (aiQuotaAlerts = enabled)}
               onKeyChange={(hasKey) => (hasOpenrouterKey = hasKey)}
-              onToggleMini={() => {
-                miniMode = !miniMode;
-              }}
+              onToggleMini={toggleMiniMode}
               onFocusChange={(f) => (inputFocused = f)}
             />
           {:else if activeTool === "media"}
@@ -698,13 +732,18 @@
               onAction={handleMediaAction}
               onDraggingChange={(d) => (sliderDragging = d)}
             />
+          {:else if activeTool === "more"}
+            <ToolsPanel
+              onSelectTool={(tool) => (activeTool = tool)}
+              onOpenHub={handleOpenHub}
+            />
           {:else}
             <VoiceStage
               active={notchState === "expanded" && activeTool === "home"}
               {autoListenNonce}
               {hasOpenrouterKey}
               onAddKey={openVoiceSettings}
-              onTypeInstead={openHubNotes}
+              onTypeInstead={openTextNotes}
               onAutoListenConsumed={() => (autoListenNonce = 0)}
               onDataMutated={async () => {
                 const list = await safeInvoke<ReminderItem[]>("list_reminders");
