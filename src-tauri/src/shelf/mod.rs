@@ -1,5 +1,6 @@
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, MutexGuard};
 use serde::Serialize;
 use tauri::State;
 
@@ -33,9 +34,11 @@ impl Default for ShelfLimits {
     }
 }
 
+#[derive(Clone)]
 pub struct ShelfState {
     pub data_dir: PathBuf,
     pub limits: ShelfLimits,
+    pub op_lock: Arc<Mutex<()>>,
 }
 
 impl ShelfState {
@@ -43,7 +46,12 @@ impl ShelfState {
         Self {
             data_dir,
             limits: ShelfLimits::default(),
+            op_lock: Arc::new(Mutex::new(())),
         }
+    }
+
+    fn lock_ops(&self) -> Result<MutexGuard<'_, ()>, String> {
+        self.op_lock.lock().map_err(|e| e.to_string())
     }
 }
 
@@ -117,6 +125,20 @@ pub fn ensure_dirs(data_dir: &Path) -> Result<(), String> {
         set_dir_mode(&dir);
     }
     Ok(())
+}
+
+fn lock_db(
+    db: &Mutex<rusqlite::Connection>,
+) -> Result<MutexGuard<'_, rusqlite::Connection>, String> {
+    db.lock().map_err(|e| e.to_string())
+}
+
+fn cleanup_shelf_file(path: &Path) {
+    if let Err(error) = fs::remove_file(path) {
+        if error.kind() != std::io::ErrorKind::NotFound {
+            eprintln!("[PERF][SHELF] cleanup failed: {error}");
+        }
+    }
 }
 
 pub fn validate_batch(
@@ -235,13 +257,17 @@ fn item_view(item: &ShelfItem, shelf: &ShelfState) -> ShelfItemView {
 }
 
 pub fn add_files(
-    conn: &mut rusqlite::Connection,
+    db: &Mutex<rusqlite::Connection>,
     shelf: &ShelfState,
     paths: &[String],
     now_ts: i64,
 ) -> Result<ShelfAddResult, String> {
+    let _op_guard = shelf.lock_ops()?;
     ensure_dirs(&shelf.data_dir)?;
-    let stats = shelf_stats_db(conn)?;
+    let stats = {
+        let conn = lock_db(db)?;
+        shelf_stats_db(&conn)?
+    };
     let plan = validate_batch(paths, &stats, shelf.limits).map_err(|validation| {
         validation
             .error
@@ -262,7 +288,7 @@ pub fn add_files(
     }
 
     let mut pending: Vec<PendingFile> = Vec::new();
-    let result = (|| -> Result<(), String> {
+    let added = (|| -> Result<Vec<ShelfItem>, String> {
         let mut actual_total: i64 = 0;
         for file in &plan.files {
             let uuid = uuid::Uuid::now_v7().to_string();
@@ -328,39 +354,44 @@ pub fn add_files(
             file.height = height;
             file.thumb_name = thumb_name;
         }
-        Ok(())
+
+        let mut conn = lock_db(db)?;
+        let current_stats = shelf_stats_db(&conn)?;
+        if current_stats.count + pending.len() as i64 > shelf.limits.max_items {
+            return Err("Shelf is full — clear items first.".to_string());
+        }
+        let pending_bytes = pending
+            .iter()
+            .fold(0i64, |total, file| total.saturating_add(file.size_bytes));
+        if current_stats
+            .total_bytes
+            .saturating_add(pending_bytes)
+            > shelf.limits.max_total_bytes
+        {
+            return Err("Shelf is full (1 GB).".to_string());
+        }
+        let new_items: Vec<NewShelfItem<'_>> = pending
+            .iter()
+            .map(|file| NewShelfItem {
+                uuid: &file.uuid,
+                kind: "file",
+                stored_name: &file.stored_name,
+                display_name: &file.display_name,
+                thumb_name: file.thumb_name.as_deref(),
+                mime: file.mime.as_deref(),
+                size_bytes: file.size_bytes,
+                width: file.width,
+                height: file.height,
+            })
+            .collect();
+        add_shelf_items_db(&mut conn, &new_items, now_ts)
     })();
 
-    if let Err(error) = result {
-        for file in &pending {
-            let _ = fs::remove_file(&file.temp);
-            let _ = fs::remove_file(&file.dest);
-            if let Some(thumb) = &file.thumb_name {
-                let _ = fs::remove_file(thumbs_dir(&shelf.data_dir).join(thumb));
-            }
-        }
-        return Err(error);
-    }
-
-    let new_items: Vec<NewShelfItem<'_>> = pending
-        .iter()
-        .map(|file| NewShelfItem {
-            uuid: &file.uuid,
-            kind: "file",
-            stored_name: &file.stored_name,
-            display_name: &file.display_name,
-            thumb_name: file.thumb_name.as_deref(),
-            mime: file.mime.as_deref(),
-            size_bytes: file.size_bytes,
-            width: file.width,
-            height: file.height,
-        })
-        .collect();
-
-    let added = match add_shelf_items_db(conn, &new_items, now_ts) {
+    let added = match added {
         Ok(items) => items,
         Err(error) => {
             for file in &pending {
+                let _ = fs::remove_file(&file.temp);
                 let _ = fs::remove_file(&file.dest);
                 if let Some(thumb) = &file.thumb_name {
                     let _ = fs::remove_file(thumbs_dir(&shelf.data_dir).join(thumb));
@@ -369,7 +400,10 @@ pub fn add_files(
             return Err(error);
         }
     };
-    let stats = shelf_stats_db(conn)?;
+    let stats = {
+        let conn = lock_db(db)?;
+        shelf_stats_db(&conn)?
+    };
     Ok(ShelfAddResult {
         added: added.iter().map(|item| item_view(item, shelf)).collect(),
         stats: stats_view(&stats, shelf.limits),
@@ -409,20 +443,24 @@ fn thumbnail_for(
 }
 
 pub fn save_capture(
-    conn: &mut rusqlite::Connection,
+    db: &Mutex<rusqlite::Connection>,
     shelf: &ShelfState,
     now_ts: i64,
 ) -> Result<ShelfItemView, String> {
+    let _op_guard = shelf.lock_ops()?;
     ensure_dirs(&shelf.data_dir)?;
     let buffer = capture_buffer(&shelf.data_dir);
     let meta = fs::metadata(&buffer).map_err(|_| "No capture is waiting to be saved.".to_string())?;
     let size = i64::try_from(meta.len()).map_err(|_| "Screenshot is too large.".to_string())?;
-    let stats = shelf_stats_db(conn)?;
-    if stats.count + 1 > shelf.limits.max_items {
-        return Err("Shelf is full — clear items first.".to_string());
-    }
-    if stats.total_bytes.saturating_add(size) > shelf.limits.max_total_bytes {
-        return Err("Shelf is full (1 GB).".to_string());
+    {
+        let conn = lock_db(db)?;
+        let stats = shelf_stats_db(&conn)?;
+        if stats.count + 1 > shelf.limits.max_items {
+            return Err("Shelf is full — clear items first.".to_string());
+        }
+        if stats.total_bytes.saturating_add(size) > shelf.limits.max_total_bytes {
+            return Err("Shelf is full (1 GB).".to_string());
+        }
     }
     let (width, height) = image::image_dimensions(&buffer)
         .map(|(w, h)| (i64::from(w), i64::from(h)))
@@ -431,7 +469,10 @@ pub fn save_capture(
     let stored_name = format!("{uuid}.png");
     let display_name = format!("Screenshot {width}×{height}.png");
     let dest = shelf_dir(&shelf.data_dir).join(&stored_name);
-    fs::copy(&buffer, &dest).map_err(|e| e.to_string())?;
+    if let Err(error) = fs::copy(&buffer, &dest) {
+        let _ = fs::remove_file(&dest);
+        return Err(error.to_string());
+    }
     set_file_mode(&dest);
     let thumb_name = {
         let thumb_path = thumbs_dir(&shelf.data_dir).join(format!("{uuid}.png"));
@@ -443,18 +484,29 @@ pub fn save_capture(
                 format!("{uuid}.png")
             })
     };
-    let item = NewShelfItem {
-        uuid: &uuid,
-        kind: "screenshot",
-        stored_name: &stored_name,
-        display_name: &display_name,
-        thumb_name: thumb_name.as_deref(),
-        mime: Some("image/png"),
-        size_bytes: size,
-        width: Some(width),
-        height: Some(height),
-    };
-    match add_shelf_items_db(conn, &[item], now_ts) {
+    let result = (|| -> Result<Vec<ShelfItem>, String> {
+        let mut conn = lock_db(db)?;
+        let stats = shelf_stats_db(&conn)?;
+        if stats.count + 1 > shelf.limits.max_items {
+            return Err("Shelf is full — clear items first.".to_string());
+        }
+        if stats.total_bytes.saturating_add(size) > shelf.limits.max_total_bytes {
+            return Err("Shelf is full (1 GB).".to_string());
+        }
+        let item = NewShelfItem {
+            uuid: &uuid,
+            kind: "screenshot",
+            stored_name: &stored_name,
+            display_name: &display_name,
+            thumb_name: thumb_name.as_deref(),
+            mime: Some("image/png"),
+            size_bytes: size,
+            width: Some(width),
+            height: Some(height),
+        };
+        add_shelf_items_db(&mut conn, &[item], now_ts)
+    })();
+    match result {
         Ok(items) => {
             let _ = fs::remove_file(&buffer);
             items
@@ -473,36 +525,38 @@ pub fn save_capture(
 }
 
 pub fn remove_item(
-    conn: &rusqlite::Connection,
+    db: &Mutex<rusqlite::Connection>,
     shelf: &ShelfState,
     uuid: &str,
 ) -> Result<(), String> {
-    let item = shelf_item_by_uuid_db(conn, uuid)?
-        .ok_or_else(|| "Shelf item not found.".to_string())?;
-    let file = shelf_dir(&shelf.data_dir).join(&item.stored_name);
-    if let Err(error) = fs::remove_file(&file) {
-        if error.kind() != std::io::ErrorKind::NotFound {
-            return Err(error.to_string());
-        }
-    }
+    let _op_guard = shelf.lock_ops()?;
+    let item = {
+        let conn = lock_db(db)?;
+        let item = shelf_item_by_uuid_db(&conn, uuid)?
+            .ok_or_else(|| "Shelf item not found.".to_string())?;
+        remove_shelf_item_db(&conn, uuid)?;
+        item
+    };
+    cleanup_shelf_file(&shelf_dir(&shelf.data_dir).join(&item.stored_name));
     if let Some(thumb) = item.thumb_name {
-        let path = thumbs_dir(&shelf.data_dir).join(thumb);
-        if let Err(error) = fs::remove_file(&path) {
-            if error.kind() != std::io::ErrorKind::NotFound {
-                return Err(error.to_string());
-            }
-        }
+        cleanup_shelf_file(&thumbs_dir(&shelf.data_dir).join(thumb));
     }
-    remove_shelf_item_db(conn, uuid)
+    Ok(())
 }
 
-pub fn clear(conn: &rusqlite::Connection, shelf: &ShelfState) -> Result<(), String> {
+pub fn clear(db: &Mutex<rusqlite::Connection>, shelf: &ShelfState) -> Result<(), String> {
+    let _op_guard = shelf.lock_ops()?;
+    {
+        let conn = lock_db(db)?;
+        clear_shelf_items_db(&conn)?;
+    }
     let dir = shelf_dir(&shelf.data_dir);
     if dir.exists() {
-        fs::remove_dir_all(&dir).map_err(|e| e.to_string())?;
+        if let Err(error) = fs::remove_dir_all(&dir) {
+            eprintln!("[PERF][SHELF] clear cleanup failed: {error}");
+        }
     }
-    ensure_dirs(&shelf.data_dir)?;
-    clear_shelf_items_db(conn)
+    ensure_dirs(&shelf.data_dir)
 }
 
 pub fn reconcile(conn: &mut rusqlite::Connection, shelf: &ShelfState) -> Result<(), String> {
@@ -589,16 +643,11 @@ pub async fn shelf_save_capture(
     storage: State<'_, StorageState>,
     shelf: State<'_, ShelfState>,
 ) -> Result<ShelfItemView, String> {
-    let conn = storage.conn.clone();
-    let data_dir = shelf.data_dir.clone();
-    let limits = shelf.limits;
-    tauri::async_runtime::spawn_blocking(move || {
-        let mut guard = conn.lock().map_err(|e| e.to_string())?;
-        let shelf = ShelfState { data_dir, limits };
-        save_capture(&mut guard, &shelf, kurobar_store::now_unix())
-    })
-    .await
-    .map_err(|e| e.to_string())?
+    let db = storage.conn.clone();
+    let shelf = shelf.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || save_capture(&db, &shelf, kurobar_store::now_unix()))
+        .await
+        .map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
@@ -636,35 +685,38 @@ pub async fn shelf_add_files(
     shelf: State<'_, ShelfState>,
     paths: Vec<String>,
 ) -> Result<ShelfAddResult, String> {
-    let conn = storage.conn.clone();
-    let data_dir = shelf.data_dir.clone();
-    let limits = shelf.limits;
+    let db = storage.conn.clone();
+    let shelf = shelf.inner().clone();
     tauri::async_runtime::spawn_blocking(move || {
-        let mut guard = conn.lock().map_err(|e| e.to_string())?;
-        let shelf = ShelfState { data_dir, limits };
-        add_files(&mut guard, &shelf, &paths, kurobar_store::now_unix())
+        add_files(&db, &shelf, &paths, kurobar_store::now_unix())
     })
     .await
     .map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
-pub fn shelf_remove_item(
-    storage: State<StorageState>,
-    shelf: State<ShelfState>,
+pub async fn shelf_remove_item(
+    storage: State<'_, StorageState>,
+    shelf: State<'_, ShelfState>,
     uuid: String,
 ) -> Result<(), String> {
-    let conn = storage.conn.lock().map_err(|e| e.to_string())?;
-    remove_item(&conn, &shelf, &uuid)
+    let db = storage.conn.clone();
+    let shelf = shelf.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || remove_item(&db, &shelf, &uuid))
+        .await
+        .map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
-pub fn shelf_clear(
-    storage: State<StorageState>,
-    shelf: State<ShelfState>,
+pub async fn shelf_clear(
+    storage: State<'_, StorageState>,
+    shelf: State<'_, ShelfState>,
 ) -> Result<(), String> {
-    let conn = storage.conn.lock().map_err(|e| e.to_string())?;
-    clear(&conn, &shelf)
+    let db = storage.conn.clone();
+    let shelf = shelf.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || clear(&db, &shelf))
+        .await
+        .map_err(|e| e.to_string())?
 }
 
 #[cfg(test)]
@@ -672,16 +724,23 @@ mod tests {
     use super::*;
     use image::RgbaImage;
     use kurobar_store::{init_connection, list_shelf_items_db, now_unix, NewShelfItem};
+    use std::sync::{Arc, Mutex};
 
     struct TestShelf {
         dir: PathBuf,
-        conn: rusqlite::Connection,
+        db: Arc<Mutex<rusqlite::Connection>>,
         shelf: ShelfState,
     }
 
     impl Drop for TestShelf {
         fn drop(&mut self) {
             let _ = fs::remove_dir_all(&self.dir);
+        }
+    }
+
+    impl TestShelf {
+        fn lock(&self) -> std::sync::MutexGuard<'_, rusqlite::Connection> {
+            self.db.lock().unwrap()
         }
     }
 
@@ -692,15 +751,45 @@ mod tests {
         let shelf = ShelfState {
             data_dir: dir.clone(),
             limits,
+            op_lock: Arc::new(Mutex::new(())),
         };
         ensure_dirs(&dir).unwrap();
-        TestShelf { dir, conn, shelf }
+        TestShelf {
+            dir,
+            db: Arc::new(Mutex::new(conn)),
+            shelf,
+        }
     }
 
     fn write_file(dir: &Path, name: &str, bytes: usize) -> String {
         let path = dir.join(name);
         fs::write(&path, vec![7u8; bytes]).unwrap();
         path.to_string_lossy().to_string()
+    }
+
+    fn add_item(test: &TestShelf, uuid: &str, file_name: &str) -> PathBuf {
+        let file = shelf_dir(&test.shelf.data_dir).join(file_name);
+        fs::write(&file, b"x").unwrap();
+        {
+            let mut conn = test.lock();
+            add_shelf_items_db(
+                &mut conn,
+                &[NewShelfItem {
+                    uuid,
+                    kind: "file",
+                    stored_name: file_name,
+                    display_name: file_name,
+                    thumb_name: None,
+                    mime: None,
+                    size_bytes: 1,
+                    width: None,
+                    height: None,
+                }],
+                now_unix(),
+            )
+            .unwrap();
+        }
+        file
     }
 
     #[test]
@@ -747,7 +836,8 @@ mod tests {
     }
 
     #[test]
-    fn validate_batch_rejects_oversized_and_too_many_files() {        let test = test_shelf(ShelfLimits {
+    fn validate_batch_rejects_oversized_and_too_many_files() {
+        let test = test_shelf(ShelfLimits {
             max_items: 1,
             max_total_bytes: 4,
             max_file_bytes: 4,
@@ -781,19 +871,19 @@ mod tests {
 
     #[test]
     fn add_files_is_atomic_when_a_later_path_fails() {
-        let mut test = test_shelf(ShelfLimits::default());
+        let test = test_shelf(ShelfLimits::default());
         let good = write_file(&test.dir, "good.txt", 4);
         let dir = test.dir.join("folder");
         fs::create_dir(&dir).unwrap();
         let err = add_files(
-            &mut test.conn,
+            &test.db,
             &test.shelf,
             &[good, dir.to_string_lossy().to_string()],
             now_unix(),
         )
         .unwrap_err();
         assert!(err.contains("Folders"));
-        assert!(list_shelf_items_db(&test.conn).unwrap().is_empty());
+        assert!(list_shelf_items_db(&test.lock()).unwrap().is_empty());
         assert_eq!(
             fs::read_dir(shelf_dir(&test.shelf.data_dir))
                 .unwrap()
@@ -806,32 +896,32 @@ mod tests {
 
     #[test]
     fn save_capture_moves_the_buffer_and_creates_a_thumbnail() {
-        let mut test = test_shelf(ShelfLimits::default());
+        let test = test_shelf(ShelfLimits::default());
         let buffer = capture_buffer(&test.shelf.data_dir);
         RgbaImage::new(16, 16).save(&buffer).unwrap();
-        let item = save_capture(&mut test.conn, &test.shelf, now_unix()).unwrap();
+        let item = save_capture(&test.db, &test.shelf, now_unix()).unwrap();
         assert_eq!(item.kind, "screenshot");
         assert!(Path::new(&item.file_path).exists());
         assert!(Path::new(item.thumb_path.as_ref().unwrap()).exists());
         assert!(!buffer.exists());
-        assert_eq!(shelf_stats_db(&test.conn).unwrap().count, 1);
+        assert_eq!(shelf_stats_db(&test.lock()).unwrap().count, 1);
     }
 
     #[test]
     fn save_capture_keeps_the_buffer_when_the_row_cannot_be_inserted() {
-        let mut test = test_shelf(ShelfLimits::default());
+        let test = test_shelf(ShelfLimits::default());
         let buffer = capture_buffer(&test.shelf.data_dir);
         RgbaImage::new(16, 16).save(&buffer).unwrap();
-        test.conn
+        test.lock()
             .execute_batch(
                 "CREATE TRIGGER fail_shelf BEFORE INSERT ON shelf_items
                  BEGIN SELECT RAISE(ABORT, 'no'); END;",
             )
             .unwrap();
 
-        assert!(save_capture(&mut test.conn, &test.shelf, now_unix()).is_err());
+        assert!(save_capture(&test.db, &test.shelf, now_unix()).is_err());
         assert!(buffer.exists());
-        assert!(list_shelf_items_db(&test.conn).unwrap().is_empty());
+        assert!(list_shelf_items_db(&test.lock()).unwrap().is_empty());
         assert_eq!(
             fs::read_dir(shelf_dir(&test.shelf.data_dir))
                 .unwrap()
@@ -844,79 +934,102 @@ mod tests {
 
     #[test]
     fn reconcile_removes_missing_rows_and_orphan_files() {
-        let mut test = test_shelf(ShelfLimits::default());
+        let test = test_shelf(ShelfLimits::default());
         let file = shelf_dir(&test.shelf.data_dir).join("keep.bin");
         fs::write(&file, b"x").unwrap();
-        add_shelf_items_db(
-            &mut test.conn,
-            &[NewShelfItem {
-                uuid: "a",
-                kind: "file",
-                stored_name: "keep.bin",
-                display_name: "keep.bin",
-                thumb_name: None,
-                mime: None,
-                size_bytes: 1,
-                width: None,
-                height: None,
-            }],
-            now_unix(),
-        )
-        .unwrap();
+        {
+            let mut conn = test.lock();
+            add_shelf_items_db(
+                &mut conn,
+                &[NewShelfItem {
+                    uuid: "a",
+                    kind: "file",
+                    stored_name: "keep.bin",
+                    display_name: "keep.bin",
+                    thumb_name: None,
+                    mime: None,
+                    size_bytes: 1,
+                    width: None,
+                    height: None,
+                }],
+                now_unix(),
+            )
+            .unwrap();
+        }
         fs::remove_file(&file).unwrap();
         let orphan = shelf_dir(&test.shelf.data_dir).join("orphan.bin");
         fs::write(&orphan, b"y").unwrap();
 
-        reconcile(&mut test.conn, &test.shelf).unwrap();
-        assert!(list_shelf_items_db(&test.conn).unwrap().is_empty());
+        {
+            let mut conn = test.lock();
+            reconcile(&mut conn, &test.shelf).unwrap();
+        }
+        assert!(list_shelf_items_db(&test.lock()).unwrap().is_empty());
         assert!(!orphan.exists());
     }
 
     #[test]
     fn remove_and_clear_clean_up_files() {
-        let mut test = test_shelf(ShelfLimits::default());
-        let file = shelf_dir(&test.shelf.data_dir).join("keep.bin");
-        fs::write(&file, b"x").unwrap();
-        add_shelf_items_db(
-            &mut test.conn,
-            &[NewShelfItem {
-                uuid: "a",
-                kind: "file",
-                stored_name: "keep.bin",
-                display_name: "keep.bin",
-                thumb_name: None,
-                mime: None,
-                size_bytes: 1,
-                width: None,
-                height: None,
-            }],
-            now_unix(),
-        )
-        .unwrap();
-        remove_item(&test.conn, &test.shelf, "a").unwrap();
+        let test = test_shelf(ShelfLimits::default());
+        let file = add_item(&test, "a", "keep.bin");
+        remove_item(&test.db, &test.shelf, "a").unwrap();
         assert!(!file.exists());
-        assert!(list_shelf_items_db(&test.conn).unwrap().is_empty());
+        assert!(list_shelf_items_db(&test.lock()).unwrap().is_empty());
 
-        let second = shelf_dir(&test.shelf.data_dir).join("second.bin");
-        fs::write(&second, b"x").unwrap();
-        add_shelf_items_db(
-            &mut test.conn,
-            &[NewShelfItem {
-                uuid: "b",
-                kind: "file",
-                stored_name: "second.bin",
-                display_name: "second.bin",
-                thumb_name: None,
-                mime: None,
-                size_bytes: 1,
-                width: None,
-                height: None,
-            }],
-            now_unix(),
-        )
-        .unwrap();
-        clear(&test.conn, &test.shelf).unwrap();
+        let second = add_item(&test, "b", "second.bin");
+        clear(&test.db, &test.shelf).unwrap();
         assert!(!second.exists());
-        assert!(list_shelf_items_db(&test.conn).unwrap().is_empty());
+        assert!(list_shelf_items_db(&test.lock()).unwrap().is_empty());
+    }
+
+    #[test]
+    fn remove_item_keeps_file_when_row_delete_fails() {
+        let test = test_shelf(ShelfLimits::default());
+        let file = add_item(&test, "a", "keep.bin");
+        test.lock()
+            .execute_batch(
+                "CREATE TRIGGER fail_remove BEFORE DELETE ON shelf_items
+                 BEGIN SELECT RAISE(ABORT, 'no'); END;",
+            )
+            .unwrap();
+
+        assert!(remove_item(&test.db, &test.shelf, "a").is_err());
+        assert!(file.exists());
+        assert_eq!(list_shelf_items_db(&test.lock()).unwrap().len(), 1);
+
+        test.lock().execute_batch("DROP TRIGGER fail_remove;").unwrap();
+        remove_item(&test.db, &test.shelf, "a").unwrap();
+        assert!(!file.exists());
+        assert!(list_shelf_items_db(&test.lock()).unwrap().is_empty());
+    }
+
+    #[test]
+    fn clear_keeps_files_when_row_delete_fails() {
+        let test = test_shelf(ShelfLimits::default());
+        let file = add_item(&test, "a", "keep.bin");
+        test.lock()
+            .execute_batch(
+                "CREATE TRIGGER fail_clear BEFORE DELETE ON shelf_items
+                 BEGIN SELECT RAISE(ABORT, 'no'); END;",
+            )
+            .unwrap();
+
+        assert!(clear(&test.db, &test.shelf).is_err());
+        assert!(file.exists());
+        assert_eq!(list_shelf_items_db(&test.lock()).unwrap().len(), 1);
+
+        test.lock().execute_batch("DROP TRIGGER fail_clear;").unwrap();
+        clear(&test.db, &test.shelf).unwrap();
+        assert!(!file.exists());
+        assert!(list_shelf_items_db(&test.lock()).unwrap().is_empty());
+    }
+
+    #[test]
+    fn remove_item_removes_row_even_if_file_is_missing() {
+        let test = test_shelf(ShelfLimits::default());
+        let file = add_item(&test, "a", "missing.bin");
+        fs::remove_file(&file).unwrap();
+        remove_item(&test.db, &test.shelf, "a").unwrap();
+        assert!(list_shelf_items_db(&test.lock()).unwrap().is_empty());
     }
 }
