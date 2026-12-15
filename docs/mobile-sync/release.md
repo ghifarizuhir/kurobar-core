@@ -183,4 +183,6 @@ Jangan publikasikan keystore, `keystore.properties`, atau password.
   untuk disalin pengguna. Tinjau isinya sebelum membagikan ke issue tracker.
 - Foreground service real-time belum ada; WorkManager minimum 15 menit.
 - Reminder yang tiba lewat background sync baru dijadwalkan saat app dibuka.
-- Desktop release (AppImage/deb) belum ditandatangani; CI desktop hanya build.
+- Desktop release (AppImage/deb dan NSIS/MSI) belum ditandatangani; workflow
+  `Release` di `kurobar-core` membangun bundle dari tag `v*` (lihat
+  `docs/desktop-release.md`).

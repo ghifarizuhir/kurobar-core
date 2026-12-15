@@ -119,6 +119,13 @@ version, and platform only. Hub → Settings → Diagnostics can copy or clear t
 reports; nothing is uploaded automatically. Release signing and the mobile CI
 live in the `kurobar-mobile` repo (see `docs/mobile-sync/release.md`).
 
+### Releases
+
+Push a version tag (`v*`) to build Linux (`.deb`, `.AppImage`) and Windows
+(NSIS `.exe`, `.msi`) bundles and publish them to GitHub Releases. Manual
+workflow runs validate packaging and upload artifacts without publishing. See
+[`docs/desktop-release.md`](docs/desktop-release.md).
+
 ### Shared UI changes
 
 Overlay components (`NotchShell`, `IdlePill`, `ExpandedShell`, panels), icons, tokens, and `src/core` helpers are not in this repository. Change them in [kurobar-ui](https://github.com/ghifarizuhir/kurobar-ui), tag a release, then bump the tarball URL here:
