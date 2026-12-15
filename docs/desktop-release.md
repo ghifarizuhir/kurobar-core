@@ -11,7 +11,7 @@ Desktop bundles are built and published by `.github/workflows/release.yml`.
   artifacts for validation without publishing a release.
 
 The tag must match the version in `src-tauri/tauri.conf.json` (for example,
-`v0.1.1` for version `0.1.1`).
+`v0.1.2` for version `0.1.2`).
 
 ## Bundles
 
@@ -26,8 +26,8 @@ sibling directory because `src-tauri` references them via `../../kurobar-sync`.
 ## Publishing
 
 ```bash
-git tag v0.1.1
-git push origin v0.1.1
+git tag v0.1.2
+git push origin v0.1.2
 ```
 
 Then watch the **Release** workflow in GitHub Actions.
@@ -51,7 +51,7 @@ Verify a release:
 gpg --import kurobar-release-signing-key.asc
 gpg --verify SHA256SUMS.txt.asc SHA256SUMS.txt
 sha256sum -c SHA256SUMS.txt --ignore-missing
-./kurobar_0.1.1_amd64.AppImage --appimage-signature
+./kurobar_0.1.2_amd64.AppImage --appimage-signature
 ```
 
 The embedded AppImage signature is not automatically validated by the OS;
