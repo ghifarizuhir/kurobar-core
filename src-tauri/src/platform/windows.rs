@@ -219,14 +219,8 @@ impl PlatformProvider for WindowsProvider {
         }
     }
 
-    fn get_fast_snapshot(&self) -> OsSnapshot {
-        OsSnapshot {
-            media: MediaSnapshot::default(),
-            volume: read_volume(),
-            battery: read_battery(),
-            bluetooth: Vec::new(),
-            caps_lock: read_caps_lock(),
-        }
+    fn get_fast_peek_snapshot(&self) -> (VolumeSnapshot, bool) {
+        (read_volume(), read_caps_lock())
     }
 
     fn media_play_pause(&self) -> Result<(), String> {
