@@ -28,6 +28,7 @@
     safeInvoke,
     safeListen,
     setKeyboardMode,
+    shouldClearGlanceForState,
     shouldQueueDue,
     type ActiveTool,
     type AiToolQuota,
@@ -115,6 +116,13 @@
       if (snapshot) cards.push(snapshot);
     }
     return cards;
+  });
+
+  $effect(() => {
+    if (shouldClearGlanceForState(notchState)) {
+      pendingGlance = null;
+      activeGlanceKey = null;
+    }
   });
   let miniMode = $state(false);
   let miniLookX = $state(0);
@@ -422,6 +430,7 @@
     }
     peekData = null;
     activeGlanceKey = null;
+    pendingGlance = null;
     bannerError = "";
     dueBanner = item;
     notchState = "task";
@@ -1253,6 +1262,14 @@
       "widgets-glance",
       handleWidgetGlance
     );
+    try {
+      const queuedGlances = await safeInvoke<WidgetGlance[]>("widgets_ready");
+      if (queuedGlances) {
+        for (const glance of queuedGlances) handleWidgetGlance(glance);
+      }
+    } catch {
+      // Widget readiness is optional outside the desktop shell.
+    }
     unlistenCursor = await safeListen<{ x: number; y: number }>("cursor-look", (pt) => {
       miniLookX = pt.x;
       miniLookY = pt.y;
