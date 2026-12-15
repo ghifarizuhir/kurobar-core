@@ -9,6 +9,7 @@ pub mod shortcuts;
 pub mod storage;
 pub mod sync;
 pub mod voice;
+pub mod widgets;
 pub mod window;
 
 use std::path::PathBuf;
@@ -79,6 +80,7 @@ pub fn run() {
             app.manage(config::ConfigState {
                 config_dir: app_data.clone(),
             });
+            app.manage(widgets::WidgetState::new(app_data.clone()));
             app.manage(voice::VoiceRuntime::new(app_data));
 
             if let Some(main_win) = app.get_webview_window("main") {
@@ -202,6 +204,9 @@ pub fn run() {
             voice::voice_submit_prompt,
             config::get_settings,
             config::save_settings,
+            widgets::get_widgets_config,
+            widgets::save_widgets_config,
+            widgets::get_widgets_snapshot,
             hub::open_hub,
         ])
         .run(tauri::generate_context!())

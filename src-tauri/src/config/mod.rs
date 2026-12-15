@@ -1,3 +1,4 @@
+use crate::widgets::WidgetsConfig;
 use serde::{Deserialize, Serialize};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -9,6 +10,8 @@ pub struct StoredConfig {
     pub autostart: Option<bool>,
     pub ai_quota_alerts: Option<bool>,
     pub openrouter_api_key: Option<String>,
+    #[serde(default)]
+    pub widgets: Option<WidgetsConfig>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -40,6 +43,31 @@ pub fn load_stored_config(config_dir: &Path) -> StoredConfig {
         return StoredConfig::default();
     };
     serde_json::from_str(&raw).unwrap_or_default()
+}
+
+pub fn load_widgets_config(config_dir: &Path) -> WidgetsConfig {
+    load_stored_config(config_dir).widgets.unwrap_or_default()
+}
+
+fn write_stored_config(config_dir: &Path, cfg: &StoredConfig) -> Result<(), String> {
+    fs::create_dir_all(config_dir).map_err(|e| e.to_string())?;
+    let path = config_dir.join("config.json");
+    let json = serde_json::to_string_pretty(cfg).map_err(|e| e.to_string())?;
+    fs::write(&path, json).map_err(|e| e.to_string())?;
+
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = fs::set_permissions(&path, fs::Permissions::from_mode(0o600));
+    }
+
+    Ok(())
+}
+
+pub fn persist_widgets_config(config_dir: &Path, widgets: &WidgetsConfig) -> Result<(), String> {
+    let mut cfg = load_stored_config(config_dir);
+    cfg.widgets = Some(widgets.clone());
+    write_stored_config(config_dir, &cfg)
 }
 
 pub fn to_settings_view(cfg: &StoredConfig) -> AppSettingsView {
@@ -92,15 +120,7 @@ pub fn save_stored_config(
         }
     }
 
-    let path = config_dir.join("config.json");
-    let json = serde_json::to_string_pretty(&cfg).map_err(|e| e.to_string())?;
-    fs::write(&path, json).map_err(|e| e.to_string())?;
-
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        let _ = fs::set_permissions(&path, fs::Permissions::from_mode(0o600));
-    }
+    write_stored_config(config_dir, &cfg)?;
 
     sync_os_autostart(autostart);
     Ok(to_settings_view(&cfg))
@@ -183,6 +203,106 @@ mod tests {
         assert!(!masked.contains("secret"));
         assert!(masked.starts_with("sk-o"));
         assert!(masked.ends_with("1234"));
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    fn temp_config_dir(name: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!(
+            "notch-cfg-{name}-{}",
+            std::process::id()
+        ));
+        let _ = fs::remove_dir_all(&dir);
+        dir
+    }
+
+    #[test]
+    fn widgets_defaults_match_spec() {
+        use crate::widgets::{PrayerMethod, WidgetsConfig};
+
+        let cfg = WidgetsConfig::default();
+        assert!(!cfg.enabled.prayer);
+        assert!(cfg.enabled.weather);
+        assert!(!cfg.enabled.hijri);
+        assert!(cfg.enabled.ai_usage);
+        assert!(!cfg.enabled.world_clock);
+        assert!(!cfg.enabled.system);
+        assert_eq!(cfg.prayer_method, PrayerMethod::Kemenag);
+        assert_eq!(cfg.prayer_lead_minutes, 15);
+        assert!(cfg.weather_glances);
+        assert!(cfg.quiet_hours.enabled);
+        assert_eq!(cfg.quiet_hours.start, "22:00");
+        assert_eq!(cfg.quiet_hours.end, "06:00");
+        assert!(cfg.location.is_none());
+        assert!(cfg.world_clocks.is_empty());
+    }
+
+    #[test]
+    fn loads_legacy_config_without_widgets() {
+        use crate::widgets::WidgetsConfig;
+
+        let dir = temp_config_dir("legacy");
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(dir.join("config.json"), r#"{"theme":"instrument"}"#).unwrap();
+
+        let stored = load_stored_config(&dir);
+        assert_eq!(stored.theme.as_deref(), Some("instrument"));
+        assert_eq!(load_widgets_config(&dir), WidgetsConfig::default());
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn saving_settings_preserves_widgets() {
+        use crate::widgets::{WidgetLocation, WidgetsConfig};
+
+        let dir = temp_config_dir("preserve");
+        let mut widgets = WidgetsConfig::default();
+        widgets.enabled.prayer = true;
+        widgets.location = Some(WidgetLocation {
+            label: "Jakarta".to_string(),
+            latitude: -6.2088,
+            longitude: 106.8456,
+            timezone: "Asia/Jakarta".to_string(),
+        });
+        persist_widgets_config(&dir, &widgets).unwrap();
+
+        save_stored_config(&dir, "classic".to_string(), false, true, None).unwrap();
+        assert_eq!(load_widgets_config(&dir), widgets);
+
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = fs::metadata(dir.join("config.json")).unwrap().permissions().mode();
+            assert_eq!(mode & 0o777, 0o600);
+        }
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn widgets_roundtrip_preserves_secret_and_theme() {
+        use crate::widgets::WidgetsConfig;
+
+        let dir = temp_config_dir("roundtrip");
+        save_stored_config(
+            &dir,
+            "instrument".to_string(),
+            false,
+            true,
+            Some("sk-or-v1-secret9999".to_string()),
+        )
+        .unwrap();
+
+        let mut widgets = WidgetsConfig::default();
+        widgets.enabled.hijri = true;
+        widgets.enabled.world_clock = true;
+
+        persist_widgets_config(&dir, &widgets).unwrap();
+        let stored = load_stored_config(&dir);
+        assert_eq!(stored.theme.as_deref(), Some("instrument"));
+        assert_eq!(stored.openrouter_api_key.as_deref(), Some("sk-or-v1-secret9999"));
+        assert_eq!(load_widgets_config(&dir), widgets);
 
         let _ = fs::remove_dir_all(&dir);
     }
