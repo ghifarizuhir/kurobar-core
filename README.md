@@ -21,10 +21,10 @@ This repository is the application core. The marketing site lives in [kurobar-la
 
 ## Project Structure
 
-- `src/` — Svelte 5 frontend (`App.svelte` state machine, Hub, styles)
-- `src-tauri/` — Rust backend and Tauri configuration
-- `notch-mvp/` — Design system (`DESIGN.md`), architecture (`ARCHITECTURE.md`), and FigCraft source (`notch-mvp.figcraft`)
-- `kurobar-ui` — Shared overlay components, icons, tokens, and frontend helpers (pinned GitHub tag tarball)
+- `src/`: Svelte 5 frontend (`App.svelte` state machine, Hub, styles)
+- `src-tauri/`: Rust backend and Tauri configuration
+- `notch-mvp/`: Design system (`DESIGN.md`), architecture (`ARCHITECTURE.md`), and FigCraft source (`notch-mvp.figcraft`)
+- `kurobar-ui`: Shared overlay components, icons, tokens, and frontend helpers (pinned GitHub tag tarball)
 
 ## Prerequisites
 
@@ -53,8 +53,8 @@ npm run tauri dev
 
 ### Shortcuts
 
-- `Ctrl+Alt+Space` — open or close the notch overlay.
-- `Ctrl+Alt+S` — start a region screenshot and show the preview in the notch.
+- `Ctrl+Alt+Space`: open or close the notch overlay.
+- `Ctrl+Alt+S`: start a region screenshot and show the preview in the notch.
 
 Capture targets the usable monitor work area using physical-pixel backends on Linux X11 (XCB) and Windows (GDI), and the selection overlay keeps pointer capture when a drag crosses the work-area edge. A global shortcut that is already in use shows a short startup notice. Windows and multi-monitor/DPI live verification is still required on that hardware; treat them as known gaps until tested.
 

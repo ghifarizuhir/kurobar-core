@@ -117,7 +117,7 @@
 
   <div class="hub-main">
     <div class="hub-titlebar" onmousedown={startDrag} role="presentation">
-      <span class="hub-titlebar-title">KuroBar — {titles[active]}</span>
+      <span class="hub-titlebar-title">KuroBar · {titles[active]}</span>
       <div class="hub-window-controls">
         <button
           type="button"

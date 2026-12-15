@@ -14,9 +14,9 @@ import type {
   SyncStatusView,
 } from "./types";
 
-function requireBackend<T>(value: T | null, what: string): T {
+function requireBackend<T>(value: T | null, _what: string): T {
   if (value === null || value === undefined) {
-    throw new Error(`${what} is unavailable outside the Tauri runtime.`);
+    throw new Error("This feature is only available in the desktop app.");
   }
   return value;
 }

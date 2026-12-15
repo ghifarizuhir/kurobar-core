@@ -148,7 +148,7 @@
     if (!last || last.kind !== "reminder") return;
     try {
       await snoozeReminder(last.id);
-      last = { ...last, snoozed: true, meta: `${last.meta} · snoozed 10m` };
+      last = { ...last, snoozed: true, meta: `${last.meta} · snoozed 10 min` };
     } catch (err) {
       error = err instanceof Error ? err.message : String(err);
     }
@@ -184,7 +184,7 @@
 
 <div class="hub-page-head">
   <h1 class="hub-page-title">Console</h1>
-  <p class="hub-page-desc">One intent in. One clear result out.</p>
+  <p class="hub-page-desc">Add a note or reminder from one line.</p>
 </div>
 
 <form class="hub-intent" onsubmit={submit}>
@@ -192,13 +192,13 @@
     bind:this={inputEl}
     bind:value={input}
     class="hub-input"
-    placeholder={'Type a command — "20m jemur cucian"'}
-    aria-label="Intent"
+    placeholder="Add a note or reminder, e.g. 20 min review"
+    aria-label="Note or reminder"
     disabled={busy}
   />
   <span class="hub-kbd">&#8984;K</span>
   <button type="submit" class="hub-btn-primary" disabled={busy || !input.trim()}>
-    {busy ? "Routing…" : "Run"}
+    {busy ? "Adding…" : "Add"}
   </button>
 </form>
 
@@ -209,7 +209,7 @@
 {#if last}
   <div class="hub-card" style="margin-bottom:16px">
     <div class="hub-card-head">
-      <span>Last action</span>
+      <span>Last result</span>
       <span class:amber={last.kind === "reminder"} class:success={last.kind === "note"} class="hub-badge">
         {last.kind === "reminder" ? "Scheduled" : "Saved"}
       </span>
@@ -227,15 +227,12 @@
       <div class="hub-result-actions">
         {#if last.kind === "reminder" && !last.snoozed}
           <button type="button" class="hub-btn hub-btn-sm" onclick={() => void snooze()}>
-            Snooze 10m
+            Snooze 10 min
           </button>
         {/if}
         <button type="button" class="hub-btn hub-btn-sm" onclick={edit}>Edit</button>
         <button type="button" class="hub-btn hub-btn-sm" onclick={() => void complete()}>
-          Done
-        </button>
-        <button type="button" class="hub-btn hub-btn-sm" onclick={() => void complete()}>
-          Undo
+          {last.kind === "reminder" ? "Done" : "Delete"}
         </button>
       </div>
     </div>
@@ -246,9 +243,9 @@
       <div class="hub-result-panel">
         <span class="hub-icon-tile neutral"><Icon name="sparkles-ai" size={15} /></span>
         <div>
-          <div class="hub-result-title">No action yet</div>
+          <div class="hub-result-title">Nothing added yet</div>
           <div class="hub-result-meta">
-            Try “20m jemur cucian” for a reminder, or anything else to save a note.
+            Try “20 min review” to set a reminder, or enter a note to save it.
           </div>
         </div>
       </div>
@@ -260,11 +257,11 @@
   <div class="hub-card-head">
     <span>Recent</span>
     <button type="button" class="hub-btn hub-btn-sm" onclick={() => onNavigate("notes")}>
-      View all
+      Open Notes
     </button>
   </div>
   {#if recent.length === 0}
-    <div class="hub-empty">Nothing here yet. Your first intent lands here.</div>
+    <div class="hub-empty">No recent items yet. Notes and reminders you add will appear here.</div>
   {:else}
     {#each recent as row (row.kind + "-" + row.id)}
       <button

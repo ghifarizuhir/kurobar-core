@@ -112,7 +112,7 @@ pub fn export_item_to(
     let item = {
         let conn = lock_db(db)?;
         shelf_item_by_uuid_db(&conn, uuid)?
-            .ok_or_else(|| "Shelf item not found.".to_string())?
+            .ok_or_else(|| "This item is no longer in the shelf.".to_string())?
     };
     let source = shelf_dir(&shelf.data_dir).join(&item.stored_name);
     if !source.is_file() {
@@ -123,14 +123,14 @@ pub fn export_item_to(
         if let Some(thumb) = &item.thumb_name {
             cleanup_shelf_file(&thumbs_dir(&shelf.data_dir).join(thumb));
         }
-        return Err("That file is missing from the shelf.".to_string());
+        return Err("This file is no longer in the shelf.".to_string());
     }
 
     let file_name = destination
         .file_name()
         .map(|name| name.to_string_lossy().to_string())
         .filter(|name| !name.is_empty())
-        .ok_or_else(|| "Choose a valid file name.".to_string())?;
+        .ok_or_else(|| "Enter a valid file name.".to_string())?;
     let parent = destination
         .parent()
         .ok_or_else(|| "Choose an existing folder.".to_string())?;
@@ -148,9 +148,9 @@ pub fn export_item_to(
 
     let mut source_file = File::open(&source).map_err(|error| {
         if error.kind() == io::ErrorKind::NotFound {
-            "That file is missing from the shelf.".to_string()
+            "This file is no longer in the shelf.".to_string()
         } else {
-            "Couldn't read the shelf file.".to_string()
+            "Couldn't read this file from the shelf.".to_string()
         }
     })?;
     let temp_path = parent.join(format!(".{file_name}.{}.part", uuid::Uuid::new_v4()));
@@ -161,14 +161,14 @@ pub fn export_item_to(
         Ok(())
     })();
     drop(temp_file);
-    if let Err(error) = copy_result {
+    if copy_result.is_err() {
         let _ = fs::remove_file(&temp_path);
-        return Err(format!("Couldn't save a copy: {error}"));
+        return Err("Couldn't save a copy. Check the destination folder and try again.".to_string());
     }
     set_file_mode(&temp_path);
-    if let Err(error) = replace_destination(&temp_path, &destination) {
+    if replace_destination(&temp_path, &destination).is_err() {
         let _ = fs::remove_file(&temp_path);
-        return Err(format!("Couldn't save a copy: {error}"));
+        return Err("Couldn't save a copy. Check the destination folder and try again.".to_string());
     }
     Ok(file_name)
 }
@@ -183,7 +183,7 @@ fn open_export_temp(path: &Path) -> Result<File, String> {
     }
     options
         .open(path)
-        .map_err(|error| format!("Couldn't save a copy: {error}"))
+        .map_err(|_| "Couldn't save a copy. Check the destination folder and try again.".to_string())
 }
 
 #[cfg(not(target_os = "windows"))]
@@ -235,7 +235,7 @@ pub async fn export_item_dialog(
     let item = {
         let conn = storage.conn.lock().map_err(|e| e.to_string())?;
         shelf_item_by_uuid_db(&conn, &uuid)?
-            .ok_or_else(|| "Shelf item not found.".to_string())?
+            .ok_or_else(|| "This item is no longer in the shelf.".to_string())?
     };
     let default_name = sanitize_export_name(&item.display_name);
     let default_dir = choose_default_dir(
@@ -262,7 +262,7 @@ pub async fn export_item_dialog(
     };
     let destination = file_path
         .into_path()
-        .map_err(|_| "Choose a local folder.".to_string())?;
+        .map_err(|_| "Choose a folder on this device.".to_string())?;
     let db = storage.conn.clone();
     let shelf_state = shelf.inner().clone();
     let file_name = tauri::async_runtime::spawn_blocking(move || {
@@ -455,7 +455,7 @@ mod tests {
         let destination = fx.dest_dir.join("copy.pdf");
 
         let error = export_item_to(&fx.db, &fx.shelf, "a", &destination).unwrap_err();
-        assert!(error.contains("missing"));
+        assert!(error.contains("no longer in the shelf"));
         assert!(list_shelf_items_db(&fx.db.lock().unwrap()).unwrap().is_empty());
         assert!(!destination.exists());
     }
@@ -498,6 +498,6 @@ mod tests {
         let fx = fixture("report.pdf", b"hello");
         let destination = fx.dest_dir.join("copy.pdf");
         let error = export_item_to(&fx.db, &fx.shelf, "nope", &destination).unwrap_err();
-        assert!(error.contains("Shelf item not found."));
+        assert!(error.contains("This item is no longer in the shelf."));
     }
 }

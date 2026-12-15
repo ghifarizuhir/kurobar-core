@@ -395,7 +395,7 @@
     } else if (ev.kind === "battery") {
       peekData = {
         icon: "battery-bolt",
-        label: ev.charging ? "Battery Charging" : "Battery Low",
+        label: ev.charging ? "Battery charging" : "Battery low",
         value: `${ev.percent}%`,
         accent: ev.charging ? "var(--status-green)" : "var(--status-red)",
       };
@@ -469,7 +469,7 @@
     try {
       await safeInvoke("dismiss_reminder", { id: item.id });
     } catch {
-      bannerError = "Couldn't save — try again.";
+      bannerError = "Couldn't dismiss reminder. Try again.";
       return;
     }
     reminders = reminders.filter((r) => r.id !== item.id);
@@ -492,7 +492,7 @@
         clearTimeout(undoTimer);
         undoTimer = null;
       }
-      bannerError = "Couldn't restore — try again.";
+      bannerError = "Couldn't restore reminder. Try again.";
       return;
     }
     if (undoTimer) {
@@ -517,7 +517,7 @@
     try {
       await safeInvoke("snooze_reminder", { id: dueBanner.id });
     } catch {
-      bannerError = "Couldn't save — try again.";
+      bannerError = "Couldn't snooze reminder. Try again.";
       return;
     }
     try {
@@ -674,9 +674,7 @@
       const screenshotFailed = !status.screenshot;
       peekData = {
         icon: "close",
-        label: screenshotFailed
-          ? "Screenshot shortcut unavailable"
-          : "Notch shortcut unavailable",
+        label: "Shortcut unavailable",
         value: screenshotFailed ? "Ctrl+Alt+S in use" : "Ctrl+Alt+Space in use",
         accent: "var(--status-red)",
       };
@@ -833,7 +831,7 @@
     try {
       await safeInvoke("shelf_save_capture");
     } catch {
-      captureError = "Couldn't save — try again.";
+      captureError = "Couldn't save the screenshot. Try again.";
       captureSaving = false;
       return;
     }
@@ -868,7 +866,7 @@
       await safeInvoke("shelf_discard_capture");
     } catch {
       captureDiscarding = false;
-      captureError = "Couldn't discard — Esc to retry.";
+      captureError = "Couldn't discard. Press Esc to retry.";
       return;
     }
     captureDiscarding = false;
@@ -895,7 +893,7 @@
       if (validation) dropValidation = validation;
     } catch {
       if (seq !== dropValidationSeq || captureMode !== "drop") return;
-      dropError = "Couldn't read the dropped files.";
+      dropError = "Couldn't read these files.";
     }
   }
 
@@ -954,7 +952,7 @@
     try {
       await safeInvoke("shelf_add_files", { paths });
     } catch (error) {
-      dropError = typeof error === "string" ? error : "Couldn't add the files.";
+      dropError = typeof error === "string" ? error : "Couldn't add these files.";
       dragActive = true;
       captureMode = "drop";
       notchState = "capture";
@@ -1010,7 +1008,7 @@
       await fetchShelf();
       if (shelfItems.length === 0) closeShelf();
     } catch {
-      shelfError = "Couldn't remove the item.";
+      shelfError = "Couldn't remove this item.";
     }
   }
 
@@ -1130,7 +1128,7 @@
           if (notchState !== "expanded" && notchState !== "task") {
             peekData = {
               icon: "sparkles-ai",
-              label: `${tool.name} Quota`,
+              label: `${tool.name} quota`,
               value: `${tool.used_percent}%`,
               accent: "var(--status-amber)",
             };

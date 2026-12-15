@@ -154,11 +154,15 @@ pub fn validate_batch(
         return Err(reject(
             count,
             0,
-            format!("Too many files for one drop (max {}).", limits.max_drop_files),
+            if limits.max_drop_files == 1 {
+                "Add 1 file at a time.".to_string()
+            } else {
+                format!("Add up to {} files at a time.", limits.max_drop_files)
+            },
         ));
     }
     if stats.count + count as i64 > limits.max_items {
-        return Err(reject(count, 0, "Shelf is full — clear items first.".to_string()));
+        return Err(reject(count, 0, "Shelf is full. Remove some items first.".to_string()));
     }
 
     let mut files = Vec::with_capacity(count);
@@ -166,50 +170,50 @@ pub fn validate_batch(
     for raw in paths {
         let path = PathBuf::from(raw);
         let link_meta = fs::symlink_metadata(&path)
-            .map_err(|_| reject(count, total_bytes, "Couldn't read the file.".to_string()))?;
+            .map_err(|_| reject(count, total_bytes, "Couldn't read this file.".to_string()))?;
         if link_meta.file_type().is_symlink() || !link_meta.is_file() {
             return Err(reject(
                 count,
                 total_bytes,
-                "Folders and links aren't supported.".to_string(),
+                "Only files can be added. Folders and links aren't supported.".to_string(),
             ));
         }
         let canonical = fs::canonicalize(&path)
-            .map_err(|_| reject(count, total_bytes, "Couldn't read the file.".to_string()))?;
+            .map_err(|_| reject(count, total_bytes, "Couldn't read this file.".to_string()))?;
         #[cfg(unix)]
         if canonical != path {
             return Err(reject(
                 count,
                 total_bytes,
-                "Folders and links aren't supported.".to_string(),
+                "Only files can be added. Folders and links aren't supported.".to_string(),
             ));
         }
         let meta = fs::metadata(&canonical)
-            .map_err(|_| reject(count, total_bytes, "Couldn't read the file.".to_string()))?;
+            .map_err(|_| reject(count, total_bytes, "Couldn't read this file.".to_string()))?;
         if !meta.is_file() {
             return Err(reject(
                 count,
                 total_bytes,
-                "Folders and links aren't supported.".to_string(),
+                "Only files can be added. Folders and links aren't supported.".to_string(),
             ));
         }
         let size = i64::try_from(meta.len())
-            .map_err(|_| reject(count, total_bytes, "File is too large.".to_string()))?;
+            .map_err(|_| reject(count, total_bytes, "This file is too large for the shelf.".to_string()))?;
         if size > limits.max_file_bytes {
             return Err(reject(
                 count,
                 total_bytes,
-                "File is too large for the shelf.".to_string(),
+                "This file is too large for the shelf (512 MB maximum).".to_string(),
             ));
         }
         total_bytes = total_bytes
             .checked_add(size)
-            .ok_or_else(|| reject(count, total_bytes, "File is too large.".to_string()))?;
+            .ok_or_else(|| reject(count, total_bytes, "This file is too large for the shelf.".to_string()))?;
         if stats.total_bytes.saturating_add(total_bytes) > limits.max_total_bytes {
             return Err(reject(
                 count,
                 total_bytes,
-                "Shelf is full (1 GB).".to_string(),
+                "Shelf is full. The 1 GB limit has been reached.".to_string(),
             ));
         }
         files.push(PlannedFile {
@@ -274,7 +278,7 @@ pub fn add_files(
     let plan = validate_batch(paths, &stats, shelf.limits).map_err(|validation| {
         validation
             .error
-            .unwrap_or_else(|| "This batch can't be added.".into())
+            .unwrap_or_else(|| "These files can't be added.".into())
     })?;
 
     struct PendingFile {
@@ -325,7 +329,7 @@ pub fn add_files(
                     .map_err(|e| e.to_string())?
                     .len(),
             )
-            .map_err(|_| "File is too large.".to_string())?;
+            .map_err(|_| "This file is too large for the shelf.".to_string())?;
             if actual > shelf.limits.max_file_bytes
                 || stats
                     .total_bytes
@@ -333,7 +337,7 @@ pub fn add_files(
                     .saturating_add(actual)
                     > shelf.limits.max_total_bytes
             {
-                return Err("Shelf is full — clear items first.".to_string());
+                return Err("Shelf is full. Remove some items first.".to_string());
             }
             actual_total = actual_total.saturating_add(actual);
             current.size_bytes = actual;
@@ -361,7 +365,7 @@ pub fn add_files(
         let mut conn = lock_db(db)?;
         let current_stats = shelf_stats_db(&conn)?;
         if current_stats.count + pending.len() as i64 > shelf.limits.max_items {
-            return Err("Shelf is full — clear items first.".to_string());
+            return Err("Shelf is full. Remove some items first.".to_string());
         }
         let pending_bytes = pending
             .iter()
@@ -371,7 +375,7 @@ pub fn add_files(
             .saturating_add(pending_bytes)
             > shelf.limits.max_total_bytes
         {
-            return Err("Shelf is full (1 GB).".to_string());
+            return Err("Shelf is full. The 1 GB limit has been reached.".to_string());
         }
         let new_items: Vec<NewShelfItem<'_>> = pending
             .iter()
@@ -453,16 +457,16 @@ pub fn save_capture(
     let _op_guard = shelf.lock_ops()?;
     ensure_dirs(&shelf.data_dir)?;
     let buffer = capture_buffer(&shelf.data_dir);
-    let meta = fs::metadata(&buffer).map_err(|_| "No capture is waiting to be saved.".to_string())?;
-    let size = i64::try_from(meta.len()).map_err(|_| "Screenshot is too large.".to_string())?;
+    let meta = fs::metadata(&buffer).map_err(|_| "No screenshot is waiting to be saved.".to_string())?;
+    let size = i64::try_from(meta.len()).map_err(|_| "This screenshot is too large to save.".to_string())?;
     {
         let conn = lock_db(db)?;
         let stats = shelf_stats_db(&conn)?;
         if stats.count + 1 > shelf.limits.max_items {
-            return Err("Shelf is full — clear items first.".to_string());
+            return Err("Shelf is full. Remove some items first.".to_string());
         }
         if stats.total_bytes.saturating_add(size) > shelf.limits.max_total_bytes {
-            return Err("Shelf is full (1 GB).".to_string());
+            return Err("Shelf is full. The 1 GB limit has been reached.".to_string());
         }
     }
     let (width, height) = image::image_dimensions(&buffer)
@@ -491,10 +495,10 @@ pub fn save_capture(
         let mut conn = lock_db(db)?;
         let stats = shelf_stats_db(&conn)?;
         if stats.count + 1 > shelf.limits.max_items {
-            return Err("Shelf is full — clear items first.".to_string());
+            return Err("Shelf is full. Remove some items first.".to_string());
         }
         if stats.total_bytes.saturating_add(size) > shelf.limits.max_total_bytes {
-            return Err("Shelf is full (1 GB).".to_string());
+            return Err("Shelf is full. The 1 GB limit has been reached.".to_string());
         }
         let item = NewShelfItem {
             uuid: &uuid,
@@ -515,7 +519,7 @@ pub fn save_capture(
             items
                 .first()
                 .map(|row| item_view(row, shelf))
-                .ok_or_else(|| "Couldn't save the screenshot.".to_string())
+                .ok_or_else(|| "Couldn't save this screenshot.".to_string())
         }
         Err(error) => {
             let _ = fs::remove_file(&dest);
@@ -536,7 +540,7 @@ pub fn remove_item(
     let item = {
         let conn = lock_db(db)?;
         let item = shelf_item_by_uuid_db(&conn, uuid)?
-            .ok_or_else(|| "Shelf item not found.".to_string())?;
+            .ok_or_else(|| "This item is no longer in the shelf.".to_string())?;
         remove_shelf_item_db(&conn, uuid)?;
         item
     };
@@ -871,7 +875,7 @@ mod tests {
             total_bytes: 0,
         };
         let validation = validate_batch(&[a, b], &stats, test.shelf.limits).unwrap_err();
-        assert!(validation.error.unwrap().contains("Too many files"));
+        assert!(validation.error.unwrap().contains("1 file at a time"));
 
         let full = ShelfStats {
             count: 1,

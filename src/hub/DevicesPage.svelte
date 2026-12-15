@@ -175,7 +175,7 @@
     error = "";
     try {
       const result = await syncNow();
-      report = `pushed ${result.pushed}, pulled ${result.pulled}, applied ${result.applied}`;
+      report = `Sync complete: ${result.pushed} uploaded, ${result.pulled} received, ${result.applied} updated.`;
       await load();
     } catch (err) {
       error = err instanceof Error ? err.message : String(err);
@@ -187,7 +187,7 @@
   async function revoke(device: DeviceView) {
     if (
       !confirm(
-        `Revoke ${device.name}? This device will no longer be able to sync.`
+        `Revoke access for ${device.name}? This device will no longer be able to sync.`
       )
     ) {
       return;
@@ -212,30 +212,30 @@
       copied = true;
       setTimeout(() => (copied = false), 1400);
     } catch {
-      error = "Clipboard is unavailable.";
+      error = "Couldn't copy the pairing link. Check clipboard permissions and try again.";
     }
   }
 
   function formatTs(ts: number | null): string {
-    if (!ts) return "never";
+    if (!ts) return "Never";
     return new Date(ts * 1000).toLocaleTimeString();
   }
 
   function shortId(value: string | null): string {
-    if (!value) return "—";
+    if (!value) return "Not set";
     return value.length > 18 ? `${value.slice(0, 12)}…${value.slice(-4)}` : value;
   }
 
   function protectionLabel(value: string | null | undefined): string {
     switch (value) {
       case "os-keyring":
-        return "OS keyring";
+        return "System keychain";
       case "device-key-file":
-        return "Device key file";
+        return "Local key file";
       case "android-keystore":
         return "Android Keystore";
       default:
-        return "Plaintext file";
+        return "Unencrypted file";
     }
   }
 </script>
@@ -243,7 +243,7 @@
 <div class="hub-page-head">
   <h1 class="hub-page-title">Devices & Sync</h1>
   <p class="hub-page-desc">
-    Pair devices, watch the op log, and revoke access. Data stays encrypted end to end.
+    Pair your phone or another computer, check sync status, and manage device access. Your data stays encrypted end to end.
   </p>
 </div>
 
@@ -262,10 +262,10 @@
         <input class="hub-input" bind:value={relayUrl} spellcheck="false" />
       </label>
       <button class="hub-btn-primary" disabled={busy} onclick={beginPairing}>
-        {busy ? "Creating…" : "Create space & pair"}
+        {busy ? "Creating…" : "Create space and pair"}
       </button>
       <p class="hub-setting-hint">
-        This device becomes the host. You can pair a phone or another desktop next.
+        Enter the address of your self-hosted relay server. This device becomes the host, and you can pair a phone or another computer next.
       </p>
     </div>
   </section>
@@ -274,7 +274,7 @@
     <div class="hub-section-head">JOIN AN EXISTING SPACE</div>
     <div class="sync-setup">
       <label class="sync-field">
-        <span>Pairing URI</span>
+        <span>Pairing link</span>
         <input
           class="hub-input"
           bind:value={joinUri}
@@ -283,13 +283,13 @@
         />
       </label>
       <button class="hub-btn" disabled={busy || !joinUri.trim()} onclick={beginJoin}>
-        {busy ? "Joining…" : "Join space"}
+        {busy ? "Joining…" : "Join a space"}
       </button>
       {#if join}
         <div class="sync-sas">
-          <span>SAS</span>
+          <span>Verification code</span>
           <strong>{join.sas}</strong>
-          <p>Compare this code with the host, then wait for approval.</p>
+          <p>Compare this code with the host device, then wait for approval.</p>
         </div>
       {/if}
     </div>
@@ -297,7 +297,7 @@
 
   {#if pairing}
     <section class="hub-section">
-      <div class="hub-section-head">PAIR THIS DEVICE</div>
+      <div class="hub-section-head">PAIR A NEW DEVICE</div>
       <div class="sync-pair-grid">
         <div class="sync-qr">{@html pairing.qr_svg}</div>
         <div class="sync-pair-info">
@@ -317,7 +317,7 @@
               </div>
               {#if pairingStatus.sas}
                 <div class="sync-sas">
-                  <span>SAS</span>
+                  <span>Verification code</span>
                   <strong>{pairingStatus.sas}</strong>
                 </div>
               {/if}
@@ -328,7 +328,7 @@
           {:else if pairingStatus?.status === "approved"}
             <p class="hub-badge success">Device approved</p>
           {:else}
-            <p class="hub-setting-hint">Waiting for a device to scan or paste this URI…</p>
+            <p class="hub-setting-hint">Waiting for another device to scan the QR code or paste the pairing link…</p>
           {/if}
         </div>
       </div>
@@ -347,15 +347,15 @@
         </div>
       </div>
       <div>
-        <div class="hub-setting-label">Space</div>
+        <div class="hub-setting-label">Space ID</div>
         <div class="sync-value mono">{shortId(status.space_id)}</div>
       </div>
       <div>
         <div class="hub-setting-label">This device</div>
-        <div class="sync-value">{status.device_name ?? "—"}</div>
+        <div class="sync-value">{status.device_name ?? "Not set"}</div>
       </div>
       <div>
-        <div class="hub-setting-label">Pending outbox</div>
+        <div class="hub-setting-label">Queued changes</div>
         <div class="sync-value">{status.pending_outbox}</div>
       </div>
       <div>
@@ -363,11 +363,11 @@
         <div class="sync-value">{formatTs(status.last_sync_at)}</div>
       </div>
       <div>
-        <div class="hub-setting-label">Cursor</div>
+        <div class="hub-setting-label">Sync position</div>
         <div class="sync-value">{status.cursor}</div>
       </div>
       <div>
-        <div class="hub-setting-label">Key storage</div>
+        <div class="hub-setting-label">Key protection</div>
         <div class="sync-value">{protectionLabel(status.protection)}</div>
       </div>
     </div>
@@ -379,7 +379,7 @@
         {busy ? "Syncing…" : "Sync now"}
       </button>
       <button class="hub-btn" disabled={busy} onclick={beginPairing}>
-        Pair a device
+        Pair a new device
       </button>
       {#if report}<span class="hub-saved">{report}</span>{/if}
     </div>
@@ -407,7 +407,7 @@
               </div>
               {#if pairingStatus.sas}
                 <div class="sync-sas">
-                  <span>SAS</span>
+                  <span>Verification code</span>
                   <strong>{pairingStatus.sas}</strong>
                 </div>
               {/if}
@@ -418,7 +418,7 @@
           {:else if pairingStatus?.status === "approved"}
             <p class="hub-badge success">Device approved</p>
           {:else}
-            <p class="hub-setting-hint">Waiting for a device to scan or paste this URI…</p>
+            <p class="hub-setting-hint">Waiting for another device to scan the QR code or paste the pairing link…</p>
           {/if}
         </div>
       </div>
@@ -428,7 +428,7 @@
   <section class="hub-section">
     <div class="hub-section-head">DEVICES</div>
     {#if devices.length === 0}
-      <div class="hub-empty">No devices loaded.</div>
+      <div class="hub-empty">No devices found.</div>
     {:else}
       <div class="sync-device-list">
         {#each devices as device (device.id)}
@@ -438,11 +438,11 @@
               <div>
                 <div class="sync-device-name">
                   {device.name}
-                  {#if device.id === status.device_id}<span class="hub-badge muted">this device</span>{/if}
-                  {#if device.revoked_at}<span class="hub-badge amber">revoked</span>{/if}
+                  {#if device.id === status.device_id}<span class="hub-badge muted">This device</span>{/if}
+                  {#if device.revoked_at}<span class="hub-badge amber">Revoked</span>{/if}
                 </div>
                 <div class="hub-setting-hint">
-                  {device.platform} · {shortId(device.id)} · last seen {device.last_seen_at ?? "—"}
+                  {device.platform} · {shortId(device.id)} · Last seen {device.last_seen_at ?? "Never"}
                 </div>
               </div>
             </div>

@@ -118,14 +118,14 @@
 
 <div class="hub-page-head">
   <h1 class="hub-page-title">Reminders</h1>
-  <p class="hub-page-meta">{activeCount} active · sorted by due</p>
+  <p class="hub-page-meta">{activeCount} active · soonest first</p>
 </div>
 
 <form class="hub-add-row" onsubmit={add}>
   <input
     bind:value={input}
     class="hub-input"
-    placeholder={'20m jemur cucian'}
+    placeholder="e.g. 20 min review"
     aria-label="New reminder"
     disabled={busy}
   />
@@ -143,7 +143,7 @@
 {:else if groups.length === 0}
   <div class="hub-card">
     <div class="hub-empty">
-      Nothing scheduled. Type “20m jemur cucian” above.
+      No reminders yet. Add one above, for example “20 min review”.
     </div>
   </div>
 {:else}
@@ -163,7 +163,7 @@
           {/if}
           <span class="hub-reminder-due">{dueLabel(reminder)}</span>
           <button type="button" class="hub-btn hub-btn-sm" onclick={() => void snooze(reminder)}>
-            +10m
+            +10 min
           </button>
           <button type="button" class="hub-btn hub-btn-sm" onclick={() => void complete(reminder)}>
             Done

@@ -88,7 +88,7 @@
   async function save() {
     const value = draft.trim();
     if (!value) {
-      error = "Note cannot be empty.";
+      error = "Enter some text for the note.";
       return;
     }
     error = "";
@@ -125,7 +125,7 @@
       copied = true;
       setTimeout(() => (copied = false), 1200);
     } catch {
-      error = "Clipboard is unavailable.";
+      error = "Couldn't copy the note. Check clipboard permissions and try again.";
     }
   }
 </script>
@@ -134,7 +134,7 @@
   <div class="hub-page-head" style="margin-bottom:0">
     <h1 class="hub-page-title">Notes</h1>
     <p class="hub-page-meta">
-      {notes.length} note{notes.length === 1 ? "" : "s"} · sorted by updated
+      {notes.length} note{notes.length === 1 ? "" : "s"} · recently updated first
     </p>
   </div>
   <div class="hub-head-actions">
@@ -158,7 +158,7 @@
         <input class="hub-search" bind:value={query} placeholder="Search notes" aria-label="Search notes" />
       </div>
       {#if filtered.length === 0}
-        <div class="hub-empty">{notes.length === 0 ? "No notes yet." : "No matches."}</div>
+        <div class="hub-empty">{notes.length === 0 ? "No notes yet." : "No matching notes."}</div>
       {:else}
         {#each filtered as note (note.id)}
           <button
@@ -183,7 +183,7 @@
         <textarea
           class="hub-note-body"
           bind:value={draft}
-          placeholder="Write something…"
+          placeholder="Write a note…"
           aria-label="Note content"
         ></textarea>
         <div class="hub-note-actions">

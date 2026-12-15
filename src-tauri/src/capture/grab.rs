@@ -44,25 +44,25 @@ pub fn capture_region(region: CaptureRect) -> Result<RgbaImage, String> {
 
     validate_region(region)?;
     let x = i16::try_from(region.x)
-        .map_err(|_| "Capture area is outside the X11 screen.".to_string())?;
+        .map_err(|_| "The selected area is outside the screen.".to_string())?;
     let y = i16::try_from(region.y)
-        .map_err(|_| "Capture area is outside the X11 screen.".to_string())?;
+        .map_err(|_| "The selected area is outside the screen.".to_string())?;
     let width = u16::try_from(region.width)
-        .map_err(|_| "Capture area is too large for X11.".to_string())?;
+        .map_err(|_| "The selected area is too large to capture.".to_string())?;
     let height = u16::try_from(region.height)
-        .map_err(|_| "Capture area is too large for X11.".to_string())?;
+        .map_err(|_| "The selected area is too large to capture.".to_string())?;
     if x < 0 || y < 0 {
-        return Err("Capture area is outside the X11 screen.".to_string());
+        return Err("The selected area is outside the screen.".to_string());
     }
 
     let (conn, screen_num) = xcb::Connection::connect(None)
-        .map_err(|error| format!("X11 display is unavailable: {error}"))?;
+        .map_err(|_| "Screen capture is unavailable. Make sure an X11 display is running and try again.".to_string())?;
     let setup = conn.get_setup();
     let screen = setup
         .roots()
         .nth(screen_num as usize)
         .or_else(|| setup.roots().next())
-        .ok_or_else(|| "No X11 screen found.".to_string())?;
+        .ok_or_else(|| "No display was found.".to_string())?;
     let root = screen.root();
 
     let cookie = conn.send_request(&GetImage {
@@ -76,26 +76,23 @@ pub fn capture_region(region: CaptureRect) -> Result<RgbaImage, String> {
     });
     let reply = conn
         .wait_for_reply(cookie)
-        .map_err(|error| format!("Couldn't capture the X11 screen: {error}"))?;
+        .map_err(|_| "Couldn't capture the screen. Try again.".to_string())?;
     let depth = reply.depth();
     let pixmap = setup
         .pixmap_formats()
         .iter()
         .find(|format| format.depth() == depth)
-        .ok_or_else(|| "Unsupported X11 pixel format.".to_string())?;
+        .ok_or_else(|| "The display uses an unsupported color format.".to_string())?;
     if !matches!(depth, 24 | 32)
         || pixmap.bits_per_pixel() as u32 != 32
         || setup.bitmap_format_bit_order() != ImageOrder::LsbFirst
     {
-        return Err(format!(
-            "Unsupported X11 pixel format (depth {depth}, {} bpp).",
-            pixmap.bits_per_pixel()
-        ));
+        return Err("The display uses an unsupported color format.".to_string());
     }
 
     let rgba = bgrx_to_rgba(reply.data(), region.width, region.height)?;
     RgbaImage::from_raw(region.width, region.height, rgba)
-        .ok_or_else(|| "Couldn't build the captured image.".to_string())
+        .ok_or_else(|| "Couldn't process the screenshot.".to_string())
 }
 
 #[cfg(target_os = "windows")]
@@ -108,18 +105,18 @@ pub fn capture_region(region: CaptureRect) -> Result<RgbaImage, String> {
 
     validate_region(region)?;
     if region.width > i32::MAX as u32 || region.height > i32::MAX as u32 {
-        return Err("Capture area is too large.".to_string());
+        return Err("The selected area is too large to capture.".to_string());
     }
 
     unsafe {
         let screen_dc = GetDC(None);
         if screen_dc.is_invalid() {
-            return Err("Couldn't access the Windows desktop.".to_string());
+            return Err("Couldn't access the desktop. Try again.".to_string());
         }
         let result = (|| -> Result<RgbaImage, String> {
             let mem_dc = CreateCompatibleDC(screen_dc);
             if mem_dc.is_invalid() {
-                return Err("Couldn't create a capture device context.".to_string());
+                return Err("Couldn't start screen capture. Try again.".to_string());
             }
             let mut bits = std::ptr::null_mut();
             let bmi = BITMAPINFO {
@@ -145,13 +142,13 @@ pub fn capture_region(region: CaptureRect) -> Result<RgbaImage, String> {
                 Ok(bitmap) => bitmap,
                 Err(error) => {
                     let _ = DeleteDC(mem_dc);
-                    return Err(format!("Couldn't allocate a capture bitmap: {error}"));
+                    return Err("Couldn't capture the screen. Try again.".to_string());
                 }
             };
             if bits.is_null() {
                 let _ = DeleteObject(HGDIOBJ(bitmap.0));
                 let _ = DeleteDC(mem_dc);
-                return Err("Couldn't access the capture bitmap pixels.".to_string());
+                return Err("Couldn't process the screenshot.".to_string());
             }
 
             let old = SelectObject(mem_dc, HGDIOBJ(bitmap.0));
@@ -175,10 +172,10 @@ pub fn capture_region(region: CaptureRect) -> Result<RgbaImage, String> {
                     let slice = std::slice::from_raw_parts(bits as *const u8, len);
                     bgrx_to_rgba(slice, region.width, region.height).and_then(|rgba| {
                         RgbaImage::from_raw(region.width, region.height, rgba)
-                            .ok_or_else(|| "Couldn't build the captured image.".to_string())
+                            .ok_or_else(|| "Couldn't process the screenshot.".to_string())
                     })
                 }
-                Err(error) => Err(format!("Couldn't capture the Windows desktop: {error}")),
+                Err(_) => Err("Couldn't capture the screen. Try again.".to_string()),
             };
             if !old.is_invalid() {
                 SelectObject(mem_dc, old);

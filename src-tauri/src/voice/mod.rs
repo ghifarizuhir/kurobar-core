@@ -505,7 +505,7 @@ pub fn voice_start_listening(
             })
             .map_err(|e| {
                 eprintln!("[PERF][VOICE] start_listening failed: {e}");
-                format!("Failed to start mic recording: {e}")
+                "Couldn't start the microphone. Check your input device and try again.".to_string()
             })?;
 
         eprintln!(
@@ -595,7 +595,7 @@ pub async fn voice_stop_and_send(app: AppHandle) -> Result<VoiceReply, String> {
     eprintln!("[PERF][VOICE] captured_wav_bytes={}", wav_bytes.len());
 
     if wav_bytes.len() <= 64 {
-        let msg = "No microphone audio captured.".to_string();
+        let msg = "No audio was recorded. Try again.".to_string();
         eprintln!("[PERF][VOICE] abort: {msg}");
         let _ = app.emit("voice-state", VoiceState::Idle);
         return Ok(VoiceReply {
@@ -607,12 +607,12 @@ pub async fn voice_stop_and_send(app: AppHandle) -> Result<VoiceReply, String> {
     }
 
     let Some(api_key) = load_openrouter_key(&config_dir) else {
-        let msg = "Add your OpenRouter API key in Settings to use voice replies.".to_string();
+        let msg = "Add an OpenRouter API key in Settings to use voice replies.".to_string();
         let _ = app.emit("voice-state", VoiceState::Speaking);
         spawn_tts_playback(app.clone(), tts_slot, cancel_flag, msg.clone());
         return Ok(VoiceReply {
             state: VoiceState::Speaking,
-            transcript: "(Voice recorded)".to_string(),
+            transcript: "Voice message recorded".to_string(),
             reply: msg,
             action_taken: Some("missing_api_key".to_string()),
         });
@@ -626,7 +626,7 @@ pub async fn voice_stop_and_send(app: AppHandle) -> Result<VoiceReply, String> {
             r
         }
         Err(err) => {
-            let msg = format!("Voice request failed: {err}");
+            let msg = "Voice request failed. Try again.".to_string();
             eprintln!("[PERF][VOICE] openrouter_err: {err}");
             let _ = app.emit("voice-state", VoiceState::Idle);
             return Ok(VoiceReply {
@@ -652,7 +652,7 @@ pub async fn voice_stop_and_send(app: AppHandle) -> Result<VoiceReply, String> {
         let (final_reply, action) = execute_agent_intent(&app, &config_dir, &parsed).await;
         (parsed.transcript, final_reply, Some(action))
     } else {
-        ("(Voice)".to_string(), raw_resp, Some("openrouter_audio_reply".to_string()))
+        ("Voice message".to_string(), raw_resp, Some("openrouter_audio_reply".to_string()))
     };
 
     let _ = app.emit("voice-state", VoiceState::Speaking);
@@ -693,7 +693,7 @@ pub async fn voice_submit_prompt(
                     Some("reminder_added".to_string()),
                 ),
                 Err(err) => (
-                    format!("I couldn't parse that reminder time. {err}"),
+                    format!("I couldn't set that reminder. {err}"),
                     None,
                 ),
             }
@@ -705,7 +705,7 @@ pub async fn voice_submit_prompt(
                 storage::add_note_item_db(&mut conn, &text, storage::now_unix())?;
             }
             (
-                format!("Saved to your quick notes: {text}"),
+                format!("Saved to your notes: {text}"),
                 Some("note_saved".to_string()),
             )
         }
@@ -714,11 +714,14 @@ pub async fn voice_submit_prompt(
                 let body = build_openrouter_payload(DEFAULT_MODEL, &prompt);
                 match post_openrouter(&api_key, body).await {
                     Ok(answer) => (answer, Some("openrouter_reply".to_string())),
-                    Err(err) => (format!("OpenRouter unavailable: {err}"), None),
+                    Err(err) => {
+                        eprintln!("[PERF][VOICE] openrouter_err: {err}");
+                        ("The AI service is unavailable right now. Try again shortly.".to_string(), None)
+                    }
                 }
             } else {
                 (
-                    "Add your OpenRouter API key in Settings to enable cloud AI replies.".to_string(),
+                    "Add an OpenRouter API key in Settings to enable AI replies.".to_string(),
                     Some("missing_api_key".to_string()),
                 )
             }
@@ -868,7 +871,7 @@ async fn execute_agent_intent(
             if arg_str.is_empty() {
                 eprintln!("[PERF][VOICE] reminder_missing_argument");
                 return (
-                    "Kapan pengingatnya harus berbunyi? Sebutkan waktunya ya.".to_string(),
+                    "Kapan pengingat ini harus berbunyi? Sebutkan waktunya.".to_string(),
                     "openrouter_audio_reply".to_string(),
                 );
             }
@@ -886,9 +889,7 @@ async fn execute_agent_intent(
                     Err(err) => {
                         eprintln!("[PERF][VOICE] reminder_add_err arg={arg_str:?} err={err}");
                         return (
-                            format!(
-                                "Maaf, pengingat gagal disimpan ({err}). Coba sebutkan seperti 5 menit lagi minum air."
-                            ),
+                            "Pengingat belum bisa disimpan. Coba sebutkan waktu dan kegiatannya, misalnya \"5 menit lagi minum air\".".to_string(),
                             "openrouter_audio_reply".to_string(),
                         );
                     }
@@ -1014,9 +1015,9 @@ async fn execute_agent_intent(
                 let usage = ai_usage::collect_all_ai_usage(Some(config_dir)).await;
                 if let Some(first) = usage.first() {
                     parts.push(if is_id {
-                        format!("Kuota {}: {} ({}%).", first.name, first.reset_label, first.used_percent)
+                        format!("Pemakaian {}: {} ({}%).", first.name, first.reset_label, first.used_percent)
                     } else {
-                        format!("{} quota: {} ({}%).", first.name, first.reset_label, first.used_percent)
+                        format!("{} usage: {} ({}%).", first.name, first.reset_label, first.used_percent)
                     });
                 }
             }
@@ -1030,7 +1031,7 @@ async fn execute_agent_intent(
                     .and_then(|c| storage::list_notes_db(&c).ok())
                     .unwrap_or_default();
                 parts.push(if items.is_empty() {
-                    if is_id { "Catatan Anda masih kosong.".to_string() } else { "Your notes are empty.".to_string() }
+                    if is_id { "Catatan Anda masih kosong.".to_string() } else { "You don't have any notes yet.".to_string() }
                 } else {
                     items
                         .iter()
@@ -1048,7 +1049,7 @@ async fn execute_agent_intent(
                 } else if is_id {
                     "Tidak ada media yang sedang diputar.".to_string()
                 } else {
-                    "No media is currently playing.".to_string()
+                    "Nothing is playing right now.".to_string()
                 });
             }
 

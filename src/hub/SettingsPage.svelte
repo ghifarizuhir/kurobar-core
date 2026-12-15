@@ -84,15 +84,15 @@
     const latest = reports[0];
     if (!latest) return;
     diagnosticsMessage = (await copyText(latest.body))
-      ? "Latest report copied"
-      : "Clipboard is unavailable";
+      ? "Latest report copied."
+      : "Couldn't copy the report. Check clipboard permissions and try again.";
   }
 
   async function clearReports() {
     try {
       await clearCrashReports();
       reports = [];
-      diagnosticsMessage = "Crash reports cleared";
+      diagnosticsMessage = "Crash reports cleared.";
     } catch (err) {
       error = err instanceof Error ? err.message : String(err);
     }
@@ -112,7 +112,7 @@
 
 <div class="hub-page-head">
   <h1 class="hub-page-title">Settings</h1>
-  <p class="hub-page-desc">Preferences apply to the overlay and the Hub.</p>
+  <p class="hub-page-desc">These settings apply to the notch and the Hub.</p>
 </div>
 
 {#if error}
@@ -127,7 +127,7 @@
     <div class="hub-setting-row">
       <div>
         <div class="hub-setting-label">Theme</div>
-        <div class="hub-setting-hint">How the notch surface is rendered.</div>
+        <div class="hub-setting-hint">Choose how the notch looks.</div>
       </div>
       <div class="hub-seg">
         <button type="button" class:active={theme === "classic"} onclick={() => (theme = "classic")}>
@@ -149,7 +149,7 @@
     <div class="hub-setting-row">
       <div>
         <div class="hub-setting-label">Start at sign-in</div>
-        <div class="hub-setting-hint">Launch KuroBar with the desktop session.</div>
+        <div class="hub-setting-hint">Open KuroBar automatically when you sign in.</div>
       </div>
       <button
         type="button"
@@ -163,7 +163,7 @@
     <div class="hub-setting-row">
       <div>
         <div class="hub-setting-label">Minimize when idle</div>
-        <div class="hub-setting-hint">Not wired yet — needs a backend command.</div>
+        <div class="hub-setting-hint">Not available in this version.</div>
       </div>
       <button type="button" class="hub-toggle" aria-label="Minimize when idle" disabled></button>
     </div>
@@ -174,14 +174,14 @@
     <div class="hub-setting-row">
       <div>
         <div class="hub-setting-label">Routing mode</div>
-        <div class="hub-setting-hint">Deterministic local routing first, LLM only for ambiguity.</div>
+        <div class="hub-setting-hint">Uses local rules first and the AI model only when needed.</div>
       </div>
       <span class="hub-badge success">Local</span>
     </div>
     <div class="hub-setting-row">
       <div>
         <div class="hub-setting-label">Quota alerts</div>
-        <div class="hub-setting-hint">Warn before an AI quota runs out.</div>
+        <div class="hub-setting-hint">Show a warning when an AI usage limit is almost reached.</div>
       </div>
       <button
         type="button"
@@ -196,7 +196,7 @@
       <div>
         <div class="hub-setting-label">OpenRouter key</div>
         <div class="hub-setting-hint">
-          {maskedKey ? `Configured (${maskedKey})` : "Optional — used for LLM fallback."}
+          {maskedKey ? `Saved (${maskedKey})` : "Optional. Used for AI replies when needed."}
         </div>
       </div>
       <div class="hub-key-row">
@@ -205,7 +205,7 @@
           style="height:32px"
           type="password"
           bind:value={keyInput}
-          placeholder="sk-or-v1-…"
+          placeholder="Paste your API key"
           aria-label="OpenRouter API key"
         />
       </div>
@@ -220,7 +220,7 @@
         <div class="hub-setting-hint">
           {reports.length === 0
             ? "No crashes recorded. Reports stay on this device."
-            : `${reports.length} local report${reports.length === 1 ? "" : "s"} · latest ${reportTime(reports[0].created_at)}`}
+            : `${reports.length} report${reports.length === 1 ? "" : "s"} on this device · latest ${reportTime(reports[0].created_at)}`}
         </div>
       </div>
       <span class="hub-badge" class:amber={reports.length > 0}>{reports.length}</span>
@@ -229,8 +229,8 @@
       <div>
         <div class="hub-setting-label">Privacy</div>
         <div class="hub-setting-hint">
-          Reports contain a panic message or stack, app version, and platform.
-          Nothing is uploaded; review a report before sharing it.
+          Reports include error details, app version, and platform. Nothing is
+          uploaded. Review a report before sharing it.
         </div>
       </div>
       <div class="hub-head-actions">
@@ -240,7 +240,7 @@
           disabled={reports.length === 0}
           onclick={() => void copyLatestReport()}
         >
-          Copy latest
+          Copy latest report
         </button>
         <button
           type="button"
@@ -248,7 +248,7 @@
           disabled={reports.length === 0}
           onclick={() => void clearReports()}
         >
-          Clear
+          Clear reports
         </button>
       </div>
     </div>
