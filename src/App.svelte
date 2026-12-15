@@ -19,6 +19,7 @@
     VoiceStage,
     VolumePeek,
     canAcceptDrop,
+    canShowShortcutNotice,
     canStartCapture,
     isUtilityState,
     safeInvoke,
@@ -662,10 +663,11 @@
       const status = await safeInvoke<ShortcutStatus>("shortcut_status");
       if (!status || (status.notch && status.screenshot)) return;
       if (
-        notchState !== "idle" ||
-        inputFocused ||
-        dueBanner ||
-        dueQueue.length > 0
+        !canShowShortcutNotice(
+          notchState,
+          inputFocused,
+          Boolean(dueBanner) || dueQueue.length > 0
+        )
       ) {
         return;
       }
