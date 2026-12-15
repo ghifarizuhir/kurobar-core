@@ -2,6 +2,7 @@ pub mod clock;
 pub mod hijri;
 pub mod prayer;
 pub mod system;
+pub mod weather;
 
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
