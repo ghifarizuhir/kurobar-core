@@ -154,11 +154,7 @@ pub fn export_item_to(
         }
     })?;
     let temp_path = parent.join(format!(".{file_name}.{}.part", uuid::Uuid::new_v4()));
-    let mut temp_file = OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .open(&temp_path)
-        .map_err(|error| format!("Couldn't save a copy: {error}"))?;
+    let mut temp_file = open_export_temp(&temp_path)?;
     let copy_result = (|| -> Result<(), String> {
         io::copy(&mut source_file, &mut temp_file).map_err(|e| e.to_string())?;
         temp_file.sync_all().map_err(|e| e.to_string())?;
@@ -175,6 +171,19 @@ pub fn export_item_to(
         return Err(format!("Couldn't save a copy: {error}"));
     }
     Ok(file_name)
+}
+
+fn open_export_temp(path: &Path) -> Result<File, String> {
+    let mut options = OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600);
+    }
+    options
+        .open(path)
+        .map_err(|error| format!("Couldn't save a copy: {error}"))
 }
 
 #[cfg(not(target_os = "windows"))]
@@ -362,6 +371,20 @@ mod tests {
         assert!(output.ends_with(".png"));
         assert!(output.chars().count() > 4);
         assert!(output.starts_with('é'));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn export_temp_file_is_private_on_creation() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = std::env::temp_dir().join(format!("kurobar-temp-{}", uuid::Uuid::new_v4()));
+        fs::create_dir_all(&dir).unwrap();
+        let path = dir.join(".copy.part");
+        let file = open_export_temp(&path).unwrap();
+        drop(file);
+        let mode = fs::metadata(&path).unwrap().permissions().mode();
+        let _ = fs::remove_dir_all(&dir);
+        assert_eq!(mode & 0o777, 0o600);
     }
 
     #[test]
