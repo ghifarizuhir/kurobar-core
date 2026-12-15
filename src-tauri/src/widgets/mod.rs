@@ -1,3 +1,4 @@
+pub mod clock;
 pub mod hijri;
 pub mod prayer;
 
