@@ -165,9 +165,10 @@ enabled flag only controls card visibility, not quota alerts.
   `location_key` and `fetched_at`. On fetch failure keep cached data (matching
   the current location) and mark `stale: true`; if there is no matching cache,
   return an unavailable card.
-- `hijri.rs` — pure local Umm al-Qura conversion (call); evaluates the date in
-  the shared location timezone when configured, otherwise system local time,
-  matching the prayer card's day. Returns weekday, day, month name, year.
+- `hijri.rs` — pure local tabular Islamic (Kuwaiti) conversion (call; may
+  differ from Umm al-Qura by a day); evaluates the date in the shared location
+  timezone when configured, otherwise system local time, matching the prayer
+  card's day. Returns weekday, day, month name, year.
 - `clock.rs` — world clocks using `chrono-tz`; label, `HH:MM`, day offset
   (`-1`, `0`, `+1`). Added in Hub by picking a `search_location` result
   (network needed only while adding; only label + timezone are stored; the
