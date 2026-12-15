@@ -111,6 +111,7 @@ fn show_main(app: &AppHandle, focus_preview: bool) {
     if let Some(main) = app.get_webview_window("main") {
         let _ = crate::window::position_top_center(&main);
         let _ = main.show();
+        crate::window::restore_overlay_above(&main);
         if focus_preview {
             let _ = main.set_focusable(true);
             let _ = main.set_focus();
@@ -119,6 +120,7 @@ fn show_main(app: &AppHandle, focus_preview: bool) {
             let _ = main.set_focusable(false);
             let _ = main.hide();
             let _ = main.show();
+            crate::window::restore_overlay_above(&main);
         }
     }
 }

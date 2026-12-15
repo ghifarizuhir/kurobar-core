@@ -235,6 +235,14 @@ pub fn set_click_through(window: WebviewWindow, ignore: bool) -> Result<(), Stri
         .map_err(|e| e.to_string())
 }
 
+/// Some X11 window managers drop skip-taskbar/always-on-top state when a
+/// hidden window is shown again. Re-apply the overlay flags after every
+/// hide/show cycle so the notch stays above normal windows.
+pub(crate) fn restore_overlay_above(window: &WebviewWindow) {
+    let _ = window.set_skip_taskbar(true);
+    let _ = window.set_always_on_top(true);
+}
+
 /// Releases OS keyboard focus after a utility closes. Hiding and showing the
 /// window lets the WM return focus to the window that was active before the
 /// notch took it; `set_focusable(false)` alone does not move X11 focus.
@@ -245,6 +253,7 @@ pub fn release_notch_focus(window: WebviewWindow) -> Result<(), String> {
         .map_err(|e| e.to_string())?;
     let _ = window.hide();
     let _ = window.show();
+    restore_overlay_above(&window);
     let _ = position_top_center(&window);
     Ok(())
 }
