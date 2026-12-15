@@ -1,6 +1,12 @@
 <script lang="ts">
   import { onMount } from "svelte";
   import { Icon, safeListen } from "kurobar-ui";
+  import { Badge } from "$lib/components/ui/badge/index.js";
+  import { Button } from "$lib/components/ui/button/index.js";
+  import * as Card from "$lib/components/ui/card/index.js";
+  import { Input } from "$lib/components/ui/input/index.js";
+  import { Textarea } from "$lib/components/ui/textarea/index.js";
+  import { cn } from "$lib/utils.js";
   import type { HubNoteItem } from "./types";
   import { createNote, fetchNotes, formatRelTime, removeNote, renameNote } from "./api";
 
@@ -130,92 +136,131 @@
   }
 </script>
 
-<div class="hub-head-row">
-  <div class="hub-page-head" style="margin-bottom:0">
-    <h1 class="hub-page-title">Notes</h1>
-    <p class="hub-page-meta">
+<div class="mb-4 flex items-start justify-between gap-4">
+  <div>
+    <h1 class="m-0 text-2xl font-semibold tracking-[-0.02em]">Notes</h1>
+    <p class="mt-1 text-[11px] text-muted-foreground">
       {notes.length} note{notes.length === 1 ? "" : "s"} · recently updated first
     </p>
   </div>
-  <div class="hub-head-actions">
-    {#if copied}<span class="hub-saved">Copied</span>{/if}
-    <button type="button" class="hub-btn" onclick={startNew}>
+  <div class="flex items-center gap-2">
+    {#if copied}<span class="text-xs text-success">Copied</span>{/if}
+    <Button variant="outline" size="sm" class="text-xs [&_svg]:size-3!" onclick={startNew}>
       <Icon name="plus" size={12} /> New note
-    </button>
+    </Button>
   </div>
 </div>
 
 {#if error}
-  <p class="hub-error">{error}</p>
+  <p class="mb-3 text-xs text-destructive">{error}</p>
 {/if}
 
 {#if loading}
-  <div class="hub-empty">Loading notes…</div>
+  <div class="py-6 text-center text-xs text-muted-foreground">Loading notes…</div>
 {:else}
-  <div class="hub-notes-layout">
-    <div class="hub-note-list">
-      <div class="hub-note-list-head">
-        <input class="hub-search" bind:value={query} placeholder="Search notes" aria-label="Search notes" />
+  <div class="grid grid-cols-[292px_minmax(0,1fr)] items-start gap-4">
+    <Card.Root class="gap-0 overflow-hidden bg-background py-0">
+      <div class="border-b border-border p-2.5">
+        <Input
+          bind:value={query}
+          class="h-8 text-xs"
+          placeholder="Search notes"
+          aria-label="Search notes"
+        />
       </div>
       {#if filtered.length === 0}
-        <div class="hub-empty">{notes.length === 0 ? "No notes yet." : "No matching notes."}</div>
-      {:else}
-        {#each filtered as note (note.id)}
-          <button
-            type="button"
-            class="hub-note-row"
-            class:selected={note.id === selectedId && !composing}
-            onclick={() => select(note)}
-          >
-            <div class="hub-note-row-title">{firstLine(note.content)}</div>
-            <div class="hub-note-row-meta">{formatRelTime(note.updated_at)}</div>
-          </button>
-        {/each}
-      {/if}
-    </div>
-
-    <div class="hub-note-detail">
-      {#if editing}
-        <div class="hub-note-detail-head">
-          <span class="hub-note-detail-meta">{composing ? "New note" : "Editing"}</span>
-          <span class="hub-badge muted">Draft</span>
+        <div class="px-3.5 py-6 text-center text-xs text-muted-foreground">
+          {notes.length === 0 ? "No notes yet." : "No matching notes."}
         </div>
-        <textarea
-          class="hub-note-body"
+      {:else}
+        <div class="flex flex-col">
+          {#each filtered as note (note.id)}
+            <button
+              type="button"
+              class={cn(
+                "block w-full border-t border-border px-3 py-2.5 text-left first:border-t-0",
+                note.id === selectedId && !composing ? "bg-secondary" : "hover:bg-card",
+              )}
+              onclick={() => select(note)}
+            >
+              <div class="truncate text-xs font-semibold">{firstLine(note.content)}</div>
+              <div class="mt-0.5 text-[10px] text-muted-foreground">
+                {formatRelTime(note.updated_at)}
+              </div>
+            </button>
+          {/each}
+        </div>
+      {/if}
+    </Card.Root>
+
+    <Card.Root class="min-h-[360px] gap-3 bg-background px-3.5 py-3.5">
+      {#if editing}
+        <div class="flex items-center justify-between gap-2">
+          <span class="text-[11px] text-muted-foreground">
+            {composing ? "New note" : "Editing"}
+          </span>
+          <Badge
+            variant="outline"
+            class="border-border bg-secondary px-2 text-[10px] font-semibold tracking-wide text-muted-foreground"
+          >
+            Draft
+          </Badge>
+        </div>
+        <Textarea
+          class="min-h-[220px] flex-1 resize-none text-[13px] leading-relaxed"
           bind:value={draft}
           placeholder="Write a note…"
           aria-label="Note content"
-        ></textarea>
-        <div class="hub-note-actions">
-          <button type="button" class="hub-btn hub-btn-sm" onclick={cancel}>Cancel</button>
-          <button type="button" class="hub-btn-primary hub-btn-sm" onclick={() => void save()}>
+        ></Textarea>
+        <div class="flex justify-end gap-1.5">
+          <Button variant="outline" size="sm" class="h-7 px-2.5 text-xs" onclick={cancel}>
+            Cancel
+          </Button>
+          <Button size="sm" class="h-7 px-2.5 text-xs font-semibold" onclick={() => void save()}>
             Save
-          </button>
+          </Button>
         </div>
       {:else if selected}
-        <div class="hub-note-detail-head">
-          <span class="hub-note-detail-meta">
+        <div class="flex items-center justify-between gap-2">
+          <span class="text-[11px] text-muted-foreground">
             Updated {formatRelTime(selected.updated_at)}
           </span>
-          <div class="hub-note-actions">
-            <button type="button" class="hub-btn hub-btn-sm" onclick={() => void copy()}>
+          <div class="flex justify-end gap-1.5">
+            <Button
+              variant="outline"
+              size="sm"
+              class="h-7 px-2.5 text-xs [&_svg]:size-3!"
+              onclick={() => void copy()}
+            >
               <Icon name="copy" size={11} /> Copy
-            </button>
-            <button type="button" class="hub-btn hub-btn-sm" onclick={startEdit}>Edit</button>
-            <button type="button" class="hub-btn hub-btn-sm" onclick={() => void remove()}>
+            </Button>
+            <Button variant="outline" size="sm" class="h-7 px-2.5 text-xs" onclick={startEdit}>
+              Edit
+            </Button>
+            <Button
+              variant="outline"
+              size="sm"
+              class="h-7 px-2.5 text-xs"
+              onclick={() => void remove()}
+            >
               Delete
-            </button>
+            </Button>
           </div>
         </div>
-        <div class="hub-note-text">{selected.content}</div>
+        <div class="flex-1 text-[13px] leading-[1.6] whitespace-pre-wrap">{selected.content}</div>
       {:else}
-        <div class="hub-empty">
+        <div class="flex flex-1 flex-col items-center justify-center px-3.5 py-6 text-center text-xs text-muted-foreground">
           Select a note, or start a new one.<br />
-          <button type="button" class="hub-btn hub-btn-sm" style="margin-top:10px" onclick={startNew}>
+          <Button
+            variant="outline"
+            size="sm"
+            class="mt-2.5 h-7 px-2.5 text-xs [&_svg]:size-3!"
+            onclick={startNew}
+          >
             <Icon name="plus" size={11} /> New note
-          </button>
+          </Button>
         </div>
       {/if}
-    </div>
+    </Card.Root>
   </div>
 {/if}

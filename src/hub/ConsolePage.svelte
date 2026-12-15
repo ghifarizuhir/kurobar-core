@@ -1,6 +1,13 @@
 <script lang="ts">
   import { onMount } from "svelte";
   import { Icon, safeListen } from "kurobar-ui";
+  import { Badge } from "$lib/components/ui/badge/index.js";
+  import { Button } from "$lib/components/ui/button/index.js";
+  import * as Card from "$lib/components/ui/card/index.js";
+  import { Input } from "$lib/components/ui/input/index.js";
+  import { Kbd } from "$lib/components/ui/kbd/index.js";
+  import { Separator } from "$lib/components/ui/separator/index.js";
+  import { cn } from "$lib/utils.js";
   import type { HubPage } from "./types";
   import {
     createNote,
@@ -182,99 +189,139 @@
 
 <svelte:window onkeydown={handleShortcut} />
 
-<div class="hub-page-head">
-  <h1 class="hub-page-title">Console</h1>
-  <p class="hub-page-desc">Add a note or reminder from one line.</p>
+<div class="mb-4">
+  <h1 class="m-0 text-2xl font-semibold tracking-[-0.02em]">Console</h1>
+  <p class="mt-1 text-[13px] text-muted-foreground">Add a note or reminder from one line.</p>
 </div>
 
-<form class="hub-intent" onsubmit={submit}>
-  <input
-    bind:this={inputEl}
+<form class="mb-4 flex items-center gap-2" onsubmit={submit}>
+  <Input
+    bind:ref={inputEl}
     bind:value={input}
-    class="hub-input"
+    class="flex-1"
     placeholder="Add a note or reminder, e.g. 20 min review"
     aria-label="Note or reminder"
     disabled={busy}
   />
-  <span class="hub-kbd">&#8984;K</span>
-  <button type="submit" class="hub-btn-primary" disabled={busy || !input.trim()}>
+  <Kbd>&#8984;K</Kbd>
+  <Button type="submit" size="sm" class="text-xs" disabled={busy || !input.trim()}>
     {busy ? "Adding…" : "Add"}
-  </button>
+  </Button>
 </form>
 
 {#if error}
-  <p class="hub-error">{error}</p>
+  <p class="mb-3 text-xs text-destructive">{error}</p>
 {/if}
 
 {#if last}
-  <div class="hub-card" style="margin-bottom:16px">
-    <div class="hub-card-head">
-      <span>Last result</span>
-      <span class:amber={last.kind === "reminder"} class:success={last.kind === "note"} class="hub-badge">
+  <Card.Root class="mb-4 gap-0 py-0">
+    <Card.Header class="flex flex-row items-center justify-between px-3.5 py-2.5">
+      <Card.Title class="text-[11px] font-normal text-muted-foreground">Last result</Card.Title>
+      <Badge
+        variant="outline"
+        class={cn(
+          "px-2 text-[10px] font-semibold tracking-wide",
+          last.kind === "reminder"
+            ? "border-warning/30 bg-warning/15 text-warning"
+            : "border-success/30 bg-success/15 text-success",
+        )}
+      >
         {last.kind === "reminder" ? "Scheduled" : "Saved"}
-      </span>
-    </div>
-    <div class="hub-card-body">
-      <div class="hub-result-panel">
-        <span class="hub-icon-tile" class:neutral={last.kind === "note"}>
+      </Badge>
+    </Card.Header>
+    <Separator />
+    <Card.Content class="px-3.5 py-3">
+      <div class="flex items-start gap-3 rounded-lg border border-border bg-secondary p-3">
+        <span
+          class={cn(
+            "inline-flex size-8 shrink-0 items-center justify-center rounded-lg border",
+            last.kind === "reminder"
+              ? "border-warning/35 bg-warning/10 text-warning"
+              : "border-border bg-card text-muted-foreground",
+          )}
+        >
           <Icon name={last.kind === "reminder" ? "bell-reminder" : "notes"} size={15} />
         </span>
-        <div>
-          <div class="hub-result-title">{last.title}</div>
-          <div class="hub-result-meta">{last.meta}</div>
+        <div class="min-w-0">
+          <div class="text-[13px] font-semibold">{last.title}</div>
+          <div class="mt-0.5 text-[11px] text-muted-foreground">{last.meta}</div>
         </div>
       </div>
-      <div class="hub-result-actions">
+      <div class="mt-2.5 flex flex-wrap gap-1.5">
         {#if last.kind === "reminder" && !last.snoozed}
-          <button type="button" class="hub-btn hub-btn-sm" onclick={() => void snooze()}>
+          <Button
+            variant="outline"
+            size="sm"
+            class="h-7 px-2.5 text-xs"
+            onclick={() => void snooze()}
+          >
             Snooze 10 min
-          </button>
+          </Button>
         {/if}
-        <button type="button" class="hub-btn hub-btn-sm" onclick={edit}>Edit</button>
-        <button type="button" class="hub-btn hub-btn-sm" onclick={() => void complete()}>
+        <Button variant="outline" size="sm" class="h-7 px-2.5 text-xs" onclick={edit}>
+          Edit
+        </Button>
+        <Button
+          variant="outline"
+          size="sm"
+          class="h-7 px-2.5 text-xs"
+          onclick={() => void complete()}
+        >
           {last.kind === "reminder" ? "Done" : "Delete"}
-        </button>
+        </Button>
       </div>
-    </div>
-  </div>
+    </Card.Content>
+  </Card.Root>
 {:else}
-  <div class="hub-card" style="margin-bottom:16px">
-    <div class="hub-card-body">
-      <div class="hub-result-panel">
-        <span class="hub-icon-tile neutral"><Icon name="sparkles-ai" size={15} /></span>
-        <div>
-          <div class="hub-result-title">Nothing added yet</div>
-          <div class="hub-result-meta">
+  <Card.Root class="mb-4 gap-0 py-0">
+    <Card.Content class="px-3.5 py-3">
+      <div class="flex items-start gap-3 rounded-lg border border-border bg-secondary p-3">
+        <span class="inline-flex size-8 shrink-0 items-center justify-center rounded-lg border border-border bg-card text-muted-foreground">
+          <Icon name="sparkles-ai" size={15} />
+        </span>
+        <div class="min-w-0">
+          <div class="text-[13px] font-semibold">Nothing added yet</div>
+          <div class="mt-0.5 text-[11px] text-muted-foreground">
             Try “20 min review” to set a reminder, or enter a note to save it.
           </div>
         </div>
       </div>
-    </div>
-  </div>
+    </Card.Content>
+  </Card.Root>
 {/if}
 
-<div class="hub-card">
-  <div class="hub-card-head">
-    <span>Recent</span>
-    <button type="button" class="hub-btn hub-btn-sm" onclick={() => onNavigate("notes")}>
+<Card.Root class="gap-0 py-0">
+  <Card.Header class="flex flex-row items-center justify-between px-3.5 py-2.5">
+    <Card.Title class="text-[11px] font-normal text-muted-foreground">Recent</Card.Title>
+    <Button
+      variant="outline"
+      size="sm"
+      class="h-7 px-2.5 text-xs"
+      onclick={() => onNavigate("notes")}
+    >
       Open Notes
-    </button>
-  </div>
+    </Button>
+  </Card.Header>
+  <Separator />
   {#if recent.length === 0}
-    <div class="hub-empty">No recent items yet. Notes and reminders you add will appear here.</div>
+    <Card.Content class="px-3.5 py-6 text-center text-xs text-muted-foreground">
+      No recent items yet. Notes and reminders you add will appear here.
+    </Card.Content>
   {:else}
-    {#each recent as row (row.kind + "-" + row.id)}
-      <button
-        type="button"
-        class="hub-recent-row"
-        onclick={() => onNavigate(row.kind === "note" ? "notes" : "reminders")}
-      >
-        <span class="hub-icon-tile neutral" style="width:24px;height:24px;border-radius:6px">
-          <Icon name={row.kind === "note" ? "notes" : "bell-reminder"} size={12} />
-        </span>
-        <span class="hub-recent-text">{row.label}</span>
-        <span class="hub-recent-time">{rel(row.ts)}</span>
-      </button>
-    {/each}
+    <Card.Content class="gap-0 px-0">
+      {#each recent as row (row.kind + "-" + row.id)}
+        <button
+          type="button"
+          class="flex w-full items-center gap-2.5 border-t border-border px-3.5 py-2.5 text-left first:border-t-0 hover:bg-card"
+          onclick={() => onNavigate(row.kind === "note" ? "notes" : "reminders")}
+        >
+          <span class="inline-flex size-6 shrink-0 items-center justify-center rounded-md border border-border bg-card text-muted-foreground">
+            <Icon name={row.kind === "note" ? "notes" : "bell-reminder"} size={12} />
+          </span>
+          <span class="min-w-0 flex-1 truncate text-xs">{row.label}</span>
+          <span class="shrink-0 text-[11px] text-muted-foreground">{rel(row.ts)}</span>
+        </button>
+      {/each}
+    </Card.Content>
   {/if}
-</div>
+</Card.Root>

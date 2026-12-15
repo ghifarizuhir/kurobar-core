@@ -2,6 +2,8 @@
   import { onMount } from "svelte";
   import { getCurrentWindow } from "@tauri-apps/api/window";
   import { Icon, safeListen, type IconName } from "kurobar-ui";
+  import { Button } from "$lib/components/ui/button/index.js";
+  import { cn } from "$lib/utils.js";
   import appIcon from "./kurobar-mark.svg";
   import type { HubPage } from "./types";
   import ConsolePage from "./ConsolePage.svelte";
@@ -76,75 +78,114 @@
     if ((event.target as HTMLElement).closest("button")) return;
     void win?.startDragging();
   }
+
+  function navItemClass(isActive: boolean): string {
+    return cn(
+      "h-8 w-full justify-start gap-2 rounded-md px-2 text-[13px] font-normal text-muted-foreground hover:bg-card hover:text-foreground",
+      isActive && "bg-accent text-foreground hover:bg-accent",
+    );
+  }
 </script>
 
-<div class="hub-shell" class:maximized>
-  <aside class="hub-sidebar">
-    <div class="hub-brand">
-      <img class="hub-brand-icon" src={appIcon} alt="" width="28" height="28" />
-      <div class="hub-brand-name">kurobar</div>
+<div class="flex h-screen bg-background">
+  <aside class="flex w-52 shrink-0 flex-col border-t border-r border-border px-2 pt-[18px] pb-3">
+    <div class="flex items-center gap-2 px-2 pb-4">
+      <img
+        class="size-7 shrink-0 rounded-[6.5px] border border-white/15"
+        src={appIcon}
+        alt=""
+        width="28"
+        height="28"
+      />
+      <div class="text-[15px] font-semibold tracking-[-0.01em]">kurobar</div>
     </div>
 
-    <div class="hub-nav-caption">Workspace</div>
+    <div class="px-2 pt-3 pb-1.5 text-[11px] text-muted-foreground">Workspace</div>
     {#each workspace as item (item.id)}
-      <button
+      <Button
         type="button"
-        class="hub-nav-item"
-        class:active={active === item.id}
+        variant="ghost"
+        size="sm"
+        class={navItemClass(active === item.id)}
         onclick={() => (active = item.id)}
       >
-        <span class="hub-nav-icon"><Icon name={item.icon} size={14} /></span>
+        <span
+          class={cn(
+            "inline-flex",
+            active === item.id ? "text-foreground" : "text-muted-foreground group-hover/button:text-foreground",
+          )}
+        >
+          <Icon name={item.icon} size={14} />
+        </span>
         {item.label}
-      </button>
+      </Button>
     {/each}
 
-    <div class="hub-nav-caption">System</div>
+    <div class="px-2 pt-3 pb-1.5 text-[11px] text-muted-foreground">System</div>
     {#each system as item (item.id)}
-      <button
+      <Button
         type="button"
-        class="hub-nav-item"
-        class:active={active === item.id}
+        variant="ghost"
+        size="sm"
+        class={navItemClass(active === item.id)}
         onclick={() => (active = item.id)}
       >
-        <span class="hub-nav-icon"><Icon name={item.icon} size={14} /></span>
+        <span
+          class={cn(
+            "inline-flex",
+            active === item.id ? "text-foreground" : "text-muted-foreground group-hover/button:text-foreground",
+          )}
+        >
+          <Icon name={item.icon} size={14} />
+        </span>
         {item.label}
-      </button>
+      </Button>
     {/each}
 
-    <div class="hub-sidebar-spacer"></div>
-    <div class="hub-sidebar-footer">v0.1</div>
+    <div class="flex-1"></div>
+    <div class="px-2 text-[11px] text-muted-foreground">v0.1</div>
   </aside>
 
-  <div class="hub-main">
-    <div class="hub-titlebar" onmousedown={startDrag} role="presentation">
-      <span class="hub-titlebar-title">KuroBar · {titles[active]}</span>
-      <div class="hub-window-controls">
-        <button
+  <div class="flex min-w-0 flex-1 flex-col">
+    <div
+      class="flex h-10 shrink-0 items-center justify-between border-b border-border pr-3 pl-4 select-none"
+      onmousedown={startDrag}
+      role="presentation"
+    >
+      <span class="text-[11px] text-muted-foreground">KuroBar · {titles[active]}</span>
+      <div class="flex items-center gap-0.5">
+        <Button
           type="button"
-          class="hub-window-btn"
+          variant="ghost"
+          size="icon-sm"
+          class="size-7 rounded-md text-[13px] leading-none text-muted-foreground hover:bg-secondary hover:text-foreground"
           aria-label="Minimize"
           title="Minimize"
           onclick={() => void win?.minimize()}
-        >&#x2013;</button>
-        <button
+        >&#x2013;</Button>
+        <Button
           type="button"
-          class="hub-window-btn"
+          variant="ghost"
+          size="icon-sm"
+          class="size-7 rounded-md text-[13px] leading-none text-muted-foreground hover:bg-secondary hover:text-foreground"
           aria-label={maximized ? "Restore" : "Maximize"}
           title={maximized ? "Restore" : "Maximize"}
           onclick={() => void win?.toggleMaximize()}
-        >{maximized ? "❏" : "□"}</button>
-        <button
+        >{maximized ? "❏" : "□"}</Button>
+        <Button
           type="button"
-          class="hub-window-btn close"
+          variant="ghost"
+          size="icon-sm"
+          class="size-7 rounded-md text-[13px] leading-none text-muted-foreground hover:bg-[#7f1d1d] hover:text-[#fef2f2]"
           aria-label="Close"
           title="Close"
           onclick={() => void win?.close()}
-        >&#x00d7;</button>
+        >&#x00d7;</Button>
       </div>
     </div>
 
-    <div class="hub-scroll">
-      <div class="hub-content">
+    <div class="flex-1 overflow-x-hidden overflow-y-auto">
+      <div class={cn("px-6 pt-6 pb-10", maximized ? "max-w-[1180px]" : "max-w-[708px]")}>
         {#if active === "console"}
           <ConsolePage onNavigate={(page) => (active = page)} />
         {:else if active === "notes"}

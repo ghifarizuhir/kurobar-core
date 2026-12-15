@@ -1,6 +1,10 @@
 <script lang="ts">
   import { onMount } from "svelte";
   import { Icon, safeListen } from "kurobar-ui";
+  import { Badge } from "$lib/components/ui/badge/index.js";
+  import { Button } from "$lib/components/ui/button/index.js";
+  import * as Card from "$lib/components/ui/card/index.js";
+  import { Input } from "$lib/components/ui/input/index.js";
   import type { HubReminderItem } from "./types";
   import {
     createReminder,
@@ -116,58 +120,80 @@
   }
 </script>
 
-<div class="hub-page-head">
-  <h1 class="hub-page-title">Reminders</h1>
-  <p class="hub-page-meta">{activeCount} active · soonest first</p>
+<div class="mb-4">
+  <h1 class="m-0 text-2xl font-semibold tracking-[-0.02em]">Reminders</h1>
+  <p class="mt-1 text-[11px] text-muted-foreground">{activeCount} active · soonest first</p>
 </div>
 
-<form class="hub-add-row" onsubmit={add}>
-  <input
+<form class="mb-4 flex gap-2" onsubmit={add}>
+  <Input
     bind:value={input}
-    class="hub-input"
+    class="flex-1"
     placeholder="e.g. 20 min review"
     aria-label="New reminder"
     disabled={busy}
   />
-  <button type="submit" class="hub-btn-primary" disabled={busy || !input.trim()}>
+  <Button type="submit" size="sm" class="text-xs" disabled={busy || !input.trim()}>
     {busy ? "Adding…" : "Add"}
-  </button>
+  </Button>
 </form>
 
 {#if error}
-  <p class="hub-error">{error}</p>
+  <p class="mb-3 text-xs text-destructive">{error}</p>
 {/if}
 
 {#if loading}
-  <div class="hub-empty">Loading reminders…</div>
+  <div class="py-6 text-center text-xs text-muted-foreground">Loading reminders…</div>
 {:else if groups.length === 0}
-  <div class="hub-card">
-    <div class="hub-empty">
+  <Card.Root class="gap-0 py-0">
+    <Card.Content class="px-3.5 py-6 text-center text-xs text-muted-foreground">
       No reminders yet. Add one above, for example “20 min review”.
-    </div>
-  </div>
+    </Card.Content>
+  </Card.Root>
 {:else}
   {#each groups as group (group.label)}
-    <section class="hub-group">
-      <div class="hub-group-title">{group.label} · {group.items.length}</div>
+    <section class="mb-4 last:mb-0">
+      <div class="px-0.5 pb-1.5 text-[11px] text-muted-foreground">
+        {group.label} · {group.items.length}
+      </div>
       {#each group.items as reminder (reminder.id)}
-        <div class="hub-reminder-row">
-          <span class="hub-icon-tile" style="width:28px;height:28px;border-radius:7px">
+        <div class="mb-1.5 flex items-center gap-2.5 rounded-lg border border-border bg-card px-3 py-2.5 last:mb-0">
+          <span class="inline-flex size-7 shrink-0 items-center justify-center rounded-lg border border-warning/35 bg-warning/10 text-warning">
             <Icon name="bell-reminder" size={13} />
           </span>
-          <span class="hub-reminder-title">{reminder.title}</span>
+          <span class="min-w-0 flex-1 truncate text-xs">{reminder.title}</span>
           {#if reminder.status === "due"}
-            <span class="hub-badge amber">Due</span>
+            <Badge
+              variant="outline"
+              class="border-warning/30 bg-warning/15 px-2 text-[10px] font-semibold tracking-wide text-warning"
+            >
+              Due
+            </Badge>
           {:else}
-            <span class="hub-badge muted">Scheduled</span>
+            <Badge
+              variant="outline"
+              class="border-border bg-secondary px-2 text-[10px] font-semibold tracking-wide text-muted-foreground"
+            >
+              Scheduled
+            </Badge>
           {/if}
-          <span class="hub-reminder-due">{dueLabel(reminder)}</span>
-          <button type="button" class="hub-btn hub-btn-sm" onclick={() => void snooze(reminder)}>
+          <span class="shrink-0 text-[11px] text-muted-foreground">{dueLabel(reminder)}</span>
+          <Button
+            variant="outline"
+            size="sm"
+            class="h-7 px-2.5 text-xs"
+            onclick={() => void snooze(reminder)}
+          >
             +10 min
-          </button>
-          <button type="button" class="hub-btn hub-btn-sm" onclick={() => void complete(reminder)}>
+          </Button>
+          <Button
+            variant="outline"
+            size="sm"
+            class="h-7 px-2.5 text-xs"
+            onclick={() => void complete(reminder)}
+          >
             Done
-          </button>
+          </Button>
         </div>
       {/each}
     </section>

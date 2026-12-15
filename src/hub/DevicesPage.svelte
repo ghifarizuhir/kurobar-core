@@ -1,6 +1,15 @@
 <script lang="ts">
   import { onMount } from "svelte";
+  import Trash2Icon from "@lucide/svelte/icons/trash-2";
   import { Icon, safeListen } from "kurobar-ui";
+  import * as AlertDialog from "$lib/components/ui/alert-dialog/index.js";
+  import { Badge } from "$lib/components/ui/badge/index.js";
+  import { Button } from "$lib/components/ui/button/index.js";
+  import * as Card from "$lib/components/ui/card/index.js";
+  import * as Field from "$lib/components/ui/field/index.js";
+  import { Input } from "$lib/components/ui/input/index.js";
+  import { Separator } from "$lib/components/ui/separator/index.js";
+  import { cn } from "$lib/utils.js";
   import type {
     DeviceView,
     JoinStartView,
@@ -30,6 +39,8 @@
   let join = $state<JoinStartView | null>(null);
   let report = $state("");
   let copied = $state(false);
+  let revokeOpen = $state(false);
+  let revokeTarget = $state<DeviceView | null>(null);
 
   let pairingTimer: ReturnType<typeof setInterval> | null = null;
   let joinTimer: ReturnType<typeof setInterval> | null = null;
@@ -184,14 +195,15 @@
     }
   }
 
-  async function revoke(device: DeviceView) {
-    if (
-      !confirm(
-        `Revoke access for ${device.name}? This device will no longer be able to sync.`
-      )
-    ) {
-      return;
-    }
+  function askRevoke(device: DeviceView) {
+    revokeTarget = device;
+    revokeOpen = true;
+  }
+
+  async function confirmRevoke() {
+    const device = revokeTarget;
+    if (!device) return;
+    revokeOpen = false;
     busy = true;
     error = "";
     try {
@@ -238,393 +250,297 @@
         return "Unencrypted file";
     }
   }
+
+  const badgeBase = "px-2 text-[10px] font-semibold tracking-wide";
+  const successBadge = `${badgeBase} border-success/30 bg-success/15 text-success`;
+  const mutedBadge = `${badgeBase} border-border bg-secondary text-muted-foreground`;
+  const warningBadge = `${badgeBase} border-warning/30 bg-warning/15 text-warning`;
 </script>
 
-<div class="hub-page-head">
-  <h1 class="hub-page-title">Devices & Sync</h1>
-  <p class="hub-page-desc">
+{#snippet pairingCard(p: PairingStartView, ps: PairingStatusView | null)}
+  <Card.Root class="gap-0 py-0">
+    <Card.Header class="px-3.5 py-2.5">
+      <Card.Title class="text-[11px] font-normal text-muted-foreground">PAIR A NEW DEVICE</Card.Title>
+    </Card.Header>
+    <Separator />
+    <Card.Content class="px-3.5 py-3">
+      <div class="grid grid-cols-[236px_minmax(0,1fr)] items-start gap-[18px]">
+        <div class="grid size-[236px] place-items-center rounded-[14px] bg-white p-2.5 [&_svg]:size-full">
+          {@html p.qr_svg}
+        </div>
+        <div class="flex min-w-0 flex-col gap-3">
+          <div class="flex flex-col gap-2">
+            <code class="rounded-md border border-border bg-background p-2.5 font-mono text-[10px] leading-relaxed break-all text-muted-foreground">{p.uri}</code>
+            <Button
+              variant="outline"
+              size="sm"
+              class="h-7 self-start px-2.5 text-xs [&_svg]:size-3!"
+              onclick={copyUri}
+            >
+              <Icon name={copied ? "check" : "copy"} size={12} /> {copied ? "Copied" : "Copy"}
+            </Button>
+          </div>
+          {#if ps?.pending_device}
+            <div class="flex flex-col gap-2.5 rounded-xl border border-border bg-white/[0.03] p-3">
+              <div>
+                <div class="text-[13px] font-semibold">{ps.pending_device.device_name}</div>
+                <div class="mt-0.5 text-[11px] text-muted-foreground">
+                  {ps.pending_device.platform} · {shortId(ps.pending_device.device_id)}
+                </div>
+              </div>
+              {#if ps.sas}
+                <div class="flex items-center gap-2.5 text-[11px] text-muted-foreground">
+                  <span>Verification code</span>
+                  <strong class="font-mono text-[22px] tracking-[0.18em] text-foreground">{ps.sas}</strong>
+                </div>
+              {/if}
+              <Button size="sm" class="self-start text-xs" disabled={busy} onclick={approve}>
+                Approve device
+              </Button>
+            </div>
+          {:else if ps?.status === "approved"}
+            <div>
+              <Badge variant="outline" class={successBadge}>Device approved</Badge>
+            </div>
+          {:else}
+            <p class="text-[11px] leading-snug text-muted-foreground">
+              Waiting for another device to scan the QR code or paste the pairing link…
+            </p>
+          {/if}
+        </div>
+      </div>
+    </Card.Content>
+  </Card.Root>
+{/snippet}
+
+<div class="mb-4">
+  <h1 class="m-0 text-2xl font-semibold tracking-[-0.02em]">Devices & Sync</h1>
+  <p class="mt-1 text-[13px] text-muted-foreground">
     Pair your phone or another computer, check sync status, and manage device access. Your data stays encrypted end to end.
   </p>
 </div>
 
 {#if error}
-  <p class="hub-error">{error}</p>
+  <p class="mb-3 text-xs text-destructive">{error}</p>
 {/if}
 
 {#if !status}
-  <div class="hub-empty">Loading sync state…</div>
+  <div class="py-6 text-center text-xs text-muted-foreground">Loading sync state…</div>
 {:else if !status.paired}
-  <section class="hub-section">
-    <div class="hub-section-head">CREATE A SPACE</div>
-    <div class="sync-setup">
-      <label class="sync-field">
-        <span>Relay URL</span>
-        <input class="hub-input" bind:value={relayUrl} spellcheck="false" />
-      </label>
-      <button class="hub-btn-primary" disabled={busy} onclick={beginPairing}>
-        {busy ? "Creating…" : "Create space and pair"}
-      </button>
-      <p class="hub-setting-hint">
-        Enter the address of your self-hosted relay server. This device becomes the host, and you can pair a phone or another computer next.
-      </p>
-    </div>
-  </section>
+  <div class="flex flex-col gap-4">
+    <Card.Root class="gap-0 py-0">
+      <Card.Header class="px-3.5 py-2.5">
+        <Card.Title class="text-[11px] font-normal text-muted-foreground">CREATE A SPACE</Card.Title>
+      </Card.Header>
+      <Separator />
+      <Card.Content class="gap-2.5 px-3.5 py-3">
+        <Field.Field class="gap-1.5">
+          <Field.Label for="relay-url" class="text-[11px] leading-snug font-normal text-muted-foreground">
+            Relay URL
+          </Field.Label>
+          <Input id="relay-url" bind:value={relayUrl} spellcheck="false" />
+        </Field.Field>
+        <Button size="sm" class="self-start text-xs" disabled={busy} onclick={beginPairing}>
+          {busy ? "Creating…" : "Create space and pair"}
+        </Button>
+        <p class="text-[11px] leading-snug text-muted-foreground">
+          Enter the address of your self-hosted relay server. This device becomes the host, and you can pair a phone or another computer next.
+        </p>
+      </Card.Content>
+    </Card.Root>
 
-  <section class="hub-section">
-    <div class="hub-section-head">JOIN AN EXISTING SPACE</div>
-    <div class="sync-setup">
-      <label class="sync-field">
-        <span>Pairing link</span>
-        <input
-          class="hub-input"
-          bind:value={joinUri}
-          placeholder="kurobar://pair?relay=…&pair=…&token=…"
-          spellcheck="false"
-        />
-      </label>
-      <button class="hub-btn" disabled={busy || !joinUri.trim()} onclick={beginJoin}>
-        {busy ? "Joining…" : "Join a space"}
-      </button>
-      {#if join}
-        <div class="sync-sas">
-          <span>Verification code</span>
-          <strong>{join.sas}</strong>
-          <p>Compare this code with the host device, then wait for approval.</p>
-        </div>
-      {/if}
-    </div>
-  </section>
-
-  {#if pairing}
-    <section class="hub-section">
-      <div class="hub-section-head">PAIR A NEW DEVICE</div>
-      <div class="sync-pair-grid">
-        <div class="sync-qr">{@html pairing.qr_svg}</div>
-        <div class="sync-pair-info">
-          <div class="sync-uri-row">
-            <code class="sync-uri">{pairing.uri}</code>
-            <button class="hub-btn hub-btn-sm" onclick={copyUri}>
-              <Icon name={copied ? "check" : "copy"} size={12} /> {copied ? "Copied" : "Copy"}
-            </button>
-          </div>
-          {#if pairingStatus?.pending_device}
-            <div class="sync-pending">
-              <div>
-                <div class="sync-pending-name">{pairingStatus.pending_device.device_name}</div>
-                <div class="hub-setting-hint">
-                  {pairingStatus.pending_device.platform} · {shortId(pairingStatus.pending_device.device_id)}
-                </div>
-              </div>
-              {#if pairingStatus.sas}
-                <div class="sync-sas">
-                  <span>Verification code</span>
-                  <strong>{pairingStatus.sas}</strong>
-                </div>
-              {/if}
-              <button class="hub-btn-primary" disabled={busy} onclick={approve}>
-                Approve device
-              </button>
+    <Card.Root class="gap-0 py-0">
+      <Card.Header class="px-3.5 py-2.5">
+        <Card.Title class="text-[11px] font-normal text-muted-foreground">JOIN AN EXISTING SPACE</Card.Title>
+      </Card.Header>
+      <Separator />
+      <Card.Content class="gap-2.5 px-3.5 py-3">
+        <Field.Field class="gap-1.5">
+          <Field.Label for="join-uri" class="text-[11px] leading-snug font-normal text-muted-foreground">
+            Pairing link
+          </Field.Label>
+          <Input
+            id="join-uri"
+            bind:value={joinUri}
+            placeholder="kurobar://pair?relay=…&pair=…&token=…"
+            spellcheck="false"
+          />
+        </Field.Field>
+        <Button
+          variant="outline"
+          size="sm"
+          class="self-start text-xs"
+          disabled={busy || !joinUri.trim()}
+          onclick={beginJoin}
+        >
+          {busy ? "Joining…" : "Join a space"}
+        </Button>
+        {#if join}
+          <div class="flex flex-col gap-1">
+            <div class="flex items-center gap-2.5 text-[11px] text-muted-foreground">
+              <span>Verification code</span>
+              <strong class="font-mono text-[22px] tracking-[0.18em] text-foreground">{join.sas}</strong>
             </div>
-          {:else if pairingStatus?.status === "approved"}
-            <p class="hub-badge success">Device approved</p>
-          {:else}
-            <p class="hub-setting-hint">Waiting for another device to scan the QR code or paste the pairing link…</p>
-          {/if}
-        </div>
-      </div>
-    </section>
-  {/if}
+            <p class="text-[11px] leading-snug text-muted-foreground">
+              Compare this code with the host device, then wait for approval.
+            </p>
+          </div>
+        {/if}
+      </Card.Content>
+    </Card.Root>
+
+    {#if pairing}
+      {@render pairingCard(pairing, pairingStatus)}
+    {/if}
+  </div>
 {:else}
-  <section class="hub-section">
-    <div class="hub-section-head">STATUS</div>
-    <div class="sync-status-grid">
-      <div>
-        <div class="hub-setting-label">Connection</div>
-        <div class="sync-value">
-          <span class="hub-badge" class:success={status.connected}>
-            {status.connected ? "Online" : "Offline"}
-          </span>
-        </div>
-      </div>
-      <div>
-        <div class="hub-setting-label">Space ID</div>
-        <div class="sync-value mono">{shortId(status.space_id)}</div>
-      </div>
-      <div>
-        <div class="hub-setting-label">This device</div>
-        <div class="sync-value">{status.device_name ?? "Not set"}</div>
-      </div>
-      <div>
-        <div class="hub-setting-label">Queued changes</div>
-        <div class="sync-value">{status.pending_outbox}</div>
-      </div>
-      <div>
-        <div class="hub-setting-label">Last sync</div>
-        <div class="sync-value">{formatTs(status.last_sync_at)}</div>
-      </div>
-      <div>
-        <div class="hub-setting-label">Sync position</div>
-        <div class="sync-value">{status.cursor}</div>
-      </div>
-      <div>
-        <div class="hub-setting-label">Key protection</div>
-        <div class="sync-value">{protectionLabel(status.protection)}</div>
-      </div>
-    </div>
-    {#if status.error}
-      <p class="hub-error">{status.error}</p>
-    {/if}
-    <div class="sync-actions">
-      <button class="hub-btn-primary" disabled={busy} onclick={runSync}>
-        {busy ? "Syncing…" : "Sync now"}
-      </button>
-      <button class="hub-btn" disabled={busy} onclick={beginPairing}>
-        Pair a new device
-      </button>
-      {#if report}<span class="hub-saved">{report}</span>{/if}
-    </div>
-  </section>
-
-  {#if pairing}
-    <section class="hub-section">
-      <div class="hub-section-head">PAIR A NEW DEVICE</div>
-      <div class="sync-pair-grid">
-        <div class="sync-qr">{@html pairing.qr_svg}</div>
-        <div class="sync-pair-info">
-          <div class="sync-uri-row">
-            <code class="sync-uri">{pairing.uri}</code>
-            <button class="hub-btn hub-btn-sm" onclick={copyUri}>
-              <Icon name={copied ? "check" : "copy"} size={12} /> {copied ? "Copied" : "Copy"}
-            </button>
+  <div class="flex flex-col gap-4">
+    <Card.Root class="gap-0 py-0">
+      <Card.Header class="px-3.5 py-2.5">
+        <Card.Title class="text-[11px] font-normal text-muted-foreground">STATUS</Card.Title>
+      </Card.Header>
+      <Separator />
+      <Card.Content class="px-3.5 py-3">
+        <div class="grid grid-cols-3 gap-x-[18px] gap-y-3.5">
+          <div>
+            <div class="text-[11px] text-muted-foreground">Connection</div>
+            <div class="mt-1">
+              <Badge variant="outline" class={status.connected ? successBadge : mutedBadge}>
+                {status.connected ? "Online" : "Offline"}
+              </Badge>
+            </div>
           </div>
-          {#if pairingStatus?.pending_device}
-            <div class="sync-pending">
-              <div>
-                <div class="sync-pending-name">{pairingStatus.pending_device.device_name}</div>
-                <div class="hub-setting-hint">
-                  {pairingStatus.pending_device.platform} · {shortId(pairingStatus.pending_device.device_id)}
+          <div>
+            <div class="text-[11px] text-muted-foreground">Space ID</div>
+            <div class="mt-1 font-mono text-[11px]">{shortId(status.space_id)}</div>
+          </div>
+          <div>
+            <div class="text-[11px] text-muted-foreground">This device</div>
+            <div class="mt-1 text-[13px]">{status.device_name ?? "Not set"}</div>
+          </div>
+          <div>
+            <div class="text-[11px] text-muted-foreground">Queued changes</div>
+            <div class="mt-1 text-[13px]">{status.pending_outbox}</div>
+          </div>
+          <div>
+            <div class="text-[11px] text-muted-foreground">Last sync</div>
+            <div class="mt-1 text-[13px]">{formatTs(status.last_sync_at)}</div>
+          </div>
+          <div>
+            <div class="text-[11px] text-muted-foreground">Sync position</div>
+            <div class="mt-1 text-[13px]">{status.cursor}</div>
+          </div>
+          <div>
+            <div class="text-[11px] text-muted-foreground">Key protection</div>
+            <div class="mt-1 text-[13px]">{protectionLabel(status.protection)}</div>
+          </div>
+        </div>
+        {#if status.error}
+          <p class="mt-3 text-xs text-destructive">{status.error}</p>
+        {/if}
+        <div class="mt-4 flex items-center gap-2.5">
+          <Button size="sm" class="text-xs" disabled={busy} onclick={runSync}>
+            {busy ? "Syncing…" : "Sync now"}
+          </Button>
+          <Button variant="outline" size="sm" class="text-xs" disabled={busy} onclick={beginPairing}>
+            Pair a new device
+          </Button>
+          {#if report}<span class="text-xs text-success">{report}</span>{/if}
+        </div>
+      </Card.Content>
+    </Card.Root>
+
+    {#if pairing}
+      {@render pairingCard(pairing, pairingStatus)}
+    {/if}
+
+    <Card.Root class="gap-0 py-0">
+      <Card.Header class="px-3.5 py-2.5">
+        <Card.Title class="text-[11px] font-normal text-muted-foreground">DEVICES</Card.Title>
+      </Card.Header>
+      <Separator />
+      {#if devices.length === 0}
+        <Card.Content class="px-3.5 py-6 text-center text-xs text-muted-foreground">
+          No devices found.
+        </Card.Content>
+      {:else}
+        <Card.Content class="flex flex-col gap-1.5 px-3.5 py-3">
+          {#each devices as device (device.id)}
+            <div
+              class={cn(
+                "flex items-center justify-between gap-3 rounded-xl border border-border bg-background px-3 py-2.5",
+                device.revoked_at && "opacity-55",
+              )}
+            >
+              <div class="flex min-w-0 items-center gap-2.5">
+                <span
+                  class={cn(
+                    "size-2 shrink-0 rounded-full bg-muted-foreground/70",
+                    device.id === status.device_id &&
+                      status.connected &&
+                      "bg-success shadow-[0_0_8px_rgba(16,185,129,0.35)]",
+                  )}
+                ></span>
+                <div class="min-w-0">
+                  <div class="flex items-center gap-2 text-[13px] font-semibold">
+                    {device.name}
+                    {#if device.id === status.device_id}
+                      <Badge variant="outline" class={mutedBadge}>This device</Badge>
+                    {/if}
+                    {#if device.revoked_at}
+                      <Badge variant="outline" class={warningBadge}>Revoked</Badge>
+                    {/if}
+                  </div>
+                  <div class="mt-0.5 text-[11px] text-muted-foreground">
+                    {device.platform} · {shortId(device.id)} · Last seen {device.last_seen_at ?? "Never"}
+                  </div>
                 </div>
               </div>
-              {#if pairingStatus.sas}
-                <div class="sync-sas">
-                  <span>Verification code</span>
-                  <strong>{pairingStatus.sas}</strong>
-                </div>
+              {#if device.id !== status.device_id && !device.revoked_at}
+                <Button
+                  variant="outline"
+                  size="sm"
+                  class="h-7 px-2.5 text-xs"
+                  disabled={busy}
+                  onclick={() => askRevoke(device)}
+                >
+                  Revoke
+                </Button>
               {/if}
-              <button class="hub-btn-primary" disabled={busy} onclick={approve}>
-                Approve device
-              </button>
             </div>
-          {:else if pairingStatus?.status === "approved"}
-            <p class="hub-badge success">Device approved</p>
-          {:else}
-            <p class="hub-setting-hint">Waiting for another device to scan the QR code or paste the pairing link…</p>
-          {/if}
-        </div>
-      </div>
-    </section>
-  {/if}
-
-  <section class="hub-section">
-    <div class="hub-section-head">DEVICES</div>
-    {#if devices.length === 0}
-      <div class="hub-empty">No devices found.</div>
-    {:else}
-      <div class="sync-device-list">
-        {#each devices as device (device.id)}
-          <div class="sync-device-row" class:muted={device.revoked_at}>
-            <div class="sync-device-main">
-              <span class="sync-device-dot" class:online={device.id === status.device_id && status.connected}></span>
-              <div>
-                <div class="sync-device-name">
-                  {device.name}
-                  {#if device.id === status.device_id}<span class="hub-badge muted">This device</span>{/if}
-                  {#if device.revoked_at}<span class="hub-badge amber">Revoked</span>{/if}
-                </div>
-                <div class="hub-setting-hint">
-                  {device.platform} · {shortId(device.id)} · Last seen {device.last_seen_at ?? "Never"}
-                </div>
-              </div>
-            </div>
-            {#if device.id !== status.device_id && !device.revoked_at}
-              <button class="hub-btn hub-btn-sm" disabled={busy} onclick={() => revoke(device)}>
-                Revoke
-              </button>
-            {/if}
-          </div>
-        {/each}
-      </div>
-    {/if}
-  </section>
+          {/each}
+        </Card.Content>
+      {/if}
+    </Card.Root>
+  </div>
 {/if}
 
-<style>
-  .sync-setup {
-    display: flex;
-    flex-direction: column;
-    gap: 10px;
-  }
-
-  .sync-field {
-    display: flex;
-    flex-direction: column;
-    gap: 5px;
-    font-size: 11px;
-    color: var(--ink-dim);
-  }
-
-  .sync-pair-grid {
-    display: grid;
-    grid-template-columns: 236px minmax(0, 1fr);
-    gap: 18px;
-    align-items: start;
-  }
-
-  .sync-qr {
-    width: 236px;
-    height: 236px;
-    padding: 10px;
-    border-radius: 14px;
-    background: #fff;
-    display: grid;
-    place-items: center;
-  }
-
-  .sync-qr :global(svg) {
-    width: 100%;
-    height: 100%;
-  }
-
-  .sync-pair-info {
-    display: flex;
-    flex-direction: column;
-    gap: 12px;
-    min-width: 0;
-  }
-
-  .sync-uri-row {
-    display: flex;
-    flex-direction: column;
-    gap: 8px;
-  }
-
-  .sync-uri {
-    font-family: var(--font-mono, ui-monospace, monospace);
-    font-size: 10px;
-    line-height: 1.5;
-    color: var(--ink-soft);
-    background: rgba(0, 0, 0, 0.22);
-    border: 1px solid var(--line);
-    border-radius: 10px;
-    padding: 9px 11px;
-    word-break: break-all;
-  }
-
-  .sync-pending {
-    display: flex;
-    flex-direction: column;
-    gap: 10px;
-    padding: 12px;
-    border-radius: 12px;
-    border: 1px solid var(--line);
-    background: rgba(255, 255, 255, 0.03);
-  }
-
-  .sync-pending-name {
-    font-size: 13px;
-    font-weight: 600;
-  }
-
-  .sync-sas {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    font-size: 11px;
-    color: var(--ink-dim);
-  }
-
-  .sync-sas strong {
-    font-family: var(--font-mono, ui-monospace, monospace);
-    font-size: 22px;
-    letter-spacing: 0.18em;
-    color: var(--ink);
-  }
-
-  .sync-sas p {
-    margin: 0;
-    font-size: 11px;
-    color: var(--ink-dim);
-  }
-
-  .sync-status-grid {
-    display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: 14px 18px;
-  }
-
-  .sync-value {
-    margin-top: 4px;
-    font-size: 13px;
-  }
-
-  .mono {
-    font-family: var(--font-mono, ui-monospace, monospace);
-    font-size: 11px;
-  }
-
-  .sync-actions {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    margin-top: 16px;
-  }
-
-  .sync-device-list {
-    display: flex;
-    flex-direction: column;
-    gap: 6px;
-  }
-
-  .sync-device-row {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 12px;
-    padding: 10px 12px;
-    border-radius: 12px;
-    border: 1px solid var(--line);
-    background: rgba(0, 0, 0, 0.16);
-  }
-
-  .sync-device-row.muted {
-    opacity: 0.55;
-  }
-
-  .sync-device-main {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    min-width: 0;
-  }
-
-  .sync-device-dot {
-    width: 8px;
-    height: 8px;
-    border-radius: 999px;
-    background: var(--ink-faint, #666);
-    flex: none;
-  }
-
-  .sync-device-dot.online {
-    background: var(--status-green, #00ff88);
-    box-shadow: 0 0 8px rgba(0, 255, 136, 0.35);
-  }
-
-  .sync-device-name {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    font-size: 13px;
-    font-weight: 600;
-  }
-</style>
+<AlertDialog.Root bind:open={revokeOpen}>
+  <AlertDialog.Content size="sm">
+    <AlertDialog.Header>
+      <AlertDialog.Media class="bg-destructive/10 text-destructive dark:bg-destructive/20 dark:text-destructive">
+        <Trash2Icon />
+      </AlertDialog.Media>
+      <AlertDialog.Title class="text-base">Revoke this device?</AlertDialog.Title>
+      <AlertDialog.Description class="text-[13px]">
+        {revokeTarget
+          ? `Revoke access for ${revokeTarget.name}? This device will no longer be able to sync.`
+          : "This device will no longer be able to sync."}
+      </AlertDialog.Description>
+    </AlertDialog.Header>
+    <AlertDialog.Footer>
+      <AlertDialog.Cancel variant="outline" size="sm" class="text-xs" disabled={busy}>
+        Cancel
+      </AlertDialog.Cancel>
+      <AlertDialog.Action
+        variant="destructive"
+        size="sm"
+        class="text-xs"
+        disabled={busy}
+        onclick={() => void confirmRevoke()}
+      >
+        Revoke device
+      </AlertDialog.Action>
+    </AlertDialog.Footer>
+  </AlertDialog.Content>
+</AlertDialog.Root>

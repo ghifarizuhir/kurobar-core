@@ -1,5 +1,13 @@
 <script lang="ts">
   import { onMount } from "svelte";
+  import { Badge } from "$lib/components/ui/badge/index.js";
+  import { Button } from "$lib/components/ui/button/index.js";
+  import * as Card from "$lib/components/ui/card/index.js";
+  import * as Field from "$lib/components/ui/field/index.js";
+  import { Input } from "$lib/components/ui/input/index.js";
+  import { Separator } from "$lib/components/ui/separator/index.js";
+  import { Switch } from "$lib/components/ui/switch/index.js";
+  import * as ToggleGroup from "$lib/components/ui/toggle-group/index.js";
   import { clearCrashReports, fetchCrashReports, fetchSettings, persistSettings } from "./api";
   import type { CrashReportView } from "./types";
 
@@ -110,160 +118,214 @@
   }
 </script>
 
-<div class="hub-page-head">
-  <h1 class="hub-page-title">Settings</h1>
-  <p class="hub-page-desc">These settings apply to the notch and the Hub.</p>
+<div class="mb-4">
+  <h1 class="m-0 text-2xl font-semibold tracking-[-0.02em]">Settings</h1>
+  <p class="mt-1 text-[13px] text-muted-foreground">These settings apply to the notch and the Hub.</p>
 </div>
 
 {#if error}
-  <p class="hub-error">{error}</p>
+  <p class="mb-3 text-xs text-destructive">{error}</p>
 {/if}
 
 {#if loading}
-  <div class="hub-empty">Loading settings…</div>
+  <div class="py-6 text-center text-xs text-muted-foreground">Loading settings…</div>
 {:else}
-  <section class="hub-section">
-    <div class="hub-section-head">APPEARANCE</div>
-    <div class="hub-setting-row">
-      <div>
-        <div class="hub-setting-label">Theme</div>
-        <div class="hub-setting-hint">Choose how the notch looks.</div>
-      </div>
-      <div class="hub-seg">
-        <button type="button" class:active={theme === "classic"} onclick={() => (theme = "classic")}>
-          Classic
-        </button>
-        <button
-          type="button"
-          class:active={theme === "instrument"}
-          onclick={() => (theme = "instrument")}
+  <div class="flex flex-col gap-4">
+    <Card.Root class="gap-0 py-0">
+      <Card.Header class="px-3.5 py-2.5">
+        <Card.Title class="text-[11px] font-normal text-muted-foreground">APPEARANCE</Card.Title>
+      </Card.Header>
+      <Separator />
+      <Card.Content class="gap-0 px-0">
+        <Field.Field orientation="horizontal" class="gap-4 px-3.5 py-3">
+          <Field.Content class="gap-0.5">
+            <Field.Label class="text-[13px] leading-snug font-normal">Theme</Field.Label>
+            <Field.Description class="text-[11px] leading-snug text-muted-foreground">
+              Choose how the notch looks.
+            </Field.Description>
+          </Field.Content>
+          <ToggleGroup.Root
+            type="single"
+            value={theme}
+            onValueChange={(value) => {
+              if (value === "classic" || value === "instrument") theme = value;
+            }}
+            variant="outline"
+            size="sm"
+            aria-label="Theme"
+          >
+            <ToggleGroup.Item value="classic" class="h-7 px-2.5 text-xs">Classic</ToggleGroup.Item>
+            <ToggleGroup.Item value="instrument" class="h-7 px-2.5 text-xs">
+              Instrument
+            </ToggleGroup.Item>
+          </ToggleGroup.Root>
+        </Field.Field>
+      </Card.Content>
+    </Card.Root>
+
+    <Card.Root class="gap-0 py-0">
+      <Card.Header class="px-3.5 py-2.5">
+        <Card.Title class="text-[11px] font-normal text-muted-foreground">BEHAVIOR</Card.Title>
+      </Card.Header>
+      <Separator />
+      <Card.Content class="gap-0 px-0">
+        <Field.Field orientation="horizontal" class="gap-4 px-3.5 py-3">
+          <Field.Content class="gap-0.5">
+            <Field.Label for="setting-autostart" class="text-[13px] leading-snug font-normal">
+              Start at sign-in
+            </Field.Label>
+            <Field.Description class="text-[11px] leading-snug text-muted-foreground">
+              Open KuroBar automatically when you sign in.
+            </Field.Description>
+          </Field.Content>
+          <Switch id="setting-autostart" bind:checked={autostart} />
+        </Field.Field>
+        <Separator />
+        <Field.Field
+          orientation="horizontal"
+          class="gap-4 px-3.5 py-3"
+          data-disabled={true}
         >
-          Instrument
-        </button>
-      </div>
-    </div>
-  </section>
+          <Field.Content class="gap-0.5">
+            <Field.Label for="setting-minimize-idle" class="text-[13px] leading-snug font-normal">
+              Minimize when idle
+            </Field.Label>
+            <Field.Description class="text-[11px] leading-snug text-muted-foreground">
+              Not available in this version.
+            </Field.Description>
+          </Field.Content>
+          <Switch id="setting-minimize-idle" disabled />
+        </Field.Field>
+      </Card.Content>
+    </Card.Root>
 
-  <section class="hub-section">
-    <div class="hub-section-head">BEHAVIOR</div>
-    <div class="hub-setting-row">
-      <div>
-        <div class="hub-setting-label">Start at sign-in</div>
-        <div class="hub-setting-hint">Open KuroBar automatically when you sign in.</div>
-      </div>
-      <button
-        type="button"
-        class="hub-toggle"
-        class:on={autostart}
-        aria-label="Start at sign-in"
-        aria-pressed={autostart}
-        onclick={() => (autostart = !autostart)}
-      ></button>
-    </div>
-    <div class="hub-setting-row">
-      <div>
-        <div class="hub-setting-label">Minimize when idle</div>
-        <div class="hub-setting-hint">Not available in this version.</div>
-      </div>
-      <button type="button" class="hub-toggle" aria-label="Minimize when idle" disabled></button>
-    </div>
-  </section>
+    <Card.Root class="gap-0 py-0">
+      <Card.Header class="px-3.5 py-2.5">
+        <Card.Title class="text-[11px] font-normal text-muted-foreground">AI</Card.Title>
+      </Card.Header>
+      <Separator />
+      <Card.Content class="gap-0 px-0">
+        <Field.Field orientation="horizontal" class="gap-4 px-3.5 py-3">
+          <Field.Content class="gap-0.5">
+            <Field.Label class="text-[13px] leading-snug font-normal">Routing mode</Field.Label>
+            <Field.Description class="text-[11px] leading-snug text-muted-foreground">
+              Uses local rules first and the AI model only when needed.
+            </Field.Description>
+          </Field.Content>
+          <Badge
+            variant="outline"
+            class="border-success/30 bg-success/15 px-2 text-[10px] font-semibold tracking-wide text-success"
+          >
+            Local
+          </Badge>
+        </Field.Field>
+        <Separator />
+        <Field.Field orientation="horizontal" class="gap-4 px-3.5 py-3">
+          <Field.Content class="gap-0.5">
+            <Field.Label for="setting-alerts" class="text-[13px] leading-snug font-normal">
+              Quota alerts
+            </Field.Label>
+            <Field.Description class="text-[11px] leading-snug text-muted-foreground">
+              Show a warning when an AI usage limit is almost reached.
+            </Field.Description>
+          </Field.Content>
+          <Switch id="setting-alerts" bind:checked={alerts} />
+        </Field.Field>
+        <Separator />
+        <Field.Field orientation="horizontal" class="gap-4 px-3.5 py-3">
+          <Field.Content class="gap-0.5">
+            <Field.Label for="setting-openrouter-key" class="text-[13px] leading-snug font-normal">
+              OpenRouter key
+            </Field.Label>
+            <Field.Description class="text-[11px] leading-snug text-muted-foreground">
+              {maskedKey ? `Saved (${maskedKey})` : "Optional. Used for AI replies when needed."}
+            </Field.Description>
+          </Field.Content>
+          <div class="min-w-0 flex-1 max-w-[420px]">
+            <Input
+              id="setting-openrouter-key"
+              type="password"
+              bind:value={keyInput}
+              placeholder="Paste your API key"
+            />
+          </div>
+        </Field.Field>
+      </Card.Content>
+    </Card.Root>
 
-  <section class="hub-section">
-    <div class="hub-section-head">AI</div>
-    <div class="hub-setting-row">
-      <div>
-        <div class="hub-setting-label">Routing mode</div>
-        <div class="hub-setting-hint">Uses local rules first and the AI model only when needed.</div>
-      </div>
-      <span class="hub-badge success">Local</span>
-    </div>
-    <div class="hub-setting-row">
-      <div>
-        <div class="hub-setting-label">Quota alerts</div>
-        <div class="hub-setting-hint">Show a warning when an AI usage limit is almost reached.</div>
-      </div>
-      <button
-        type="button"
-        class="hub-toggle"
-        class:on={alerts}
-        aria-label="Quota alerts"
-        aria-pressed={alerts}
-        onclick={() => (alerts = !alerts)}
-      ></button>
-    </div>
-    <div class="hub-setting-row">
-      <div>
-        <div class="hub-setting-label">OpenRouter key</div>
-        <div class="hub-setting-hint">
-          {maskedKey ? `Saved (${maskedKey})` : "Optional. Used for AI replies when needed."}
-        </div>
-      </div>
-      <div class="hub-key-row">
-        <input
-          class="hub-input"
-          style="height:32px"
-          type="password"
-          bind:value={keyInput}
-          placeholder="Paste your API key"
-          aria-label="OpenRouter API key"
-        />
-      </div>
-    </div>
-  </section>
+    <Card.Root class="gap-0 py-0">
+      <Card.Header class="px-3.5 py-2.5">
+        <Card.Title class="text-[11px] font-normal text-muted-foreground">DIAGNOSTICS</Card.Title>
+      </Card.Header>
+      <Separator />
+      <Card.Content class="gap-0 px-0">
+        <Field.Field orientation="horizontal" class="gap-4 px-3.5 py-3">
+          <Field.Content class="gap-0.5">
+            <Field.Label class="text-[13px] leading-snug font-normal">Crash reports</Field.Label>
+            <Field.Description class="text-[11px] leading-snug text-muted-foreground">
+              {reports.length === 0
+                ? "No crashes recorded. Reports stay on this device."
+                : `${reports.length} report${reports.length === 1 ? "" : "s"} on this device · latest ${reportTime(reports[0].created_at)}`}
+            </Field.Description>
+          </Field.Content>
+          <Badge
+            variant="outline"
+            class={reports.length > 0
+              ? "border-warning/30 bg-warning/15 px-2 text-[10px] font-semibold tracking-wide text-warning"
+              : "border-border bg-secondary px-2 text-[10px] font-semibold tracking-wide text-muted-foreground"}
+          >
+            {reports.length}
+          </Badge>
+        </Field.Field>
+        <Separator />
+        <Field.Field orientation="horizontal" class="gap-4 px-3.5 py-3">
+          <Field.Content class="gap-0.5">
+            <Field.Label class="text-[13px] leading-snug font-normal">Privacy</Field.Label>
+            <Field.Description class="text-[11px] leading-snug text-muted-foreground">
+              Reports include error details, app version, and platform. Nothing is
+              uploaded. Review a report before sharing it.
+            </Field.Description>
+          </Field.Content>
+          <div class="flex shrink-0 items-center gap-2">
+            <Button
+              variant="outline"
+              size="sm"
+              class="text-xs"
+              disabled={reports.length === 0}
+              onclick={() => void copyLatestReport()}
+            >
+              Copy latest report
+            </Button>
+            <Button
+              variant="outline"
+              size="sm"
+              class="text-xs"
+              disabled={reports.length === 0}
+              onclick={() => void clearReports()}
+            >
+              Clear reports
+            </Button>
+          </div>
+        </Field.Field>
+        {#if diagnosticsMessage}
+          <Separator />
+          <p class="px-3.5 py-2.5 text-[11px] text-success">{diagnosticsMessage}</p>
+        {/if}
+      </Card.Content>
+    </Card.Root>
+  </div>
 
-  <section class="hub-section">
-    <div class="hub-section-head">DIAGNOSTICS</div>
-    <div class="hub-setting-row">
-      <div>
-        <div class="hub-setting-label">Crash reports</div>
-        <div class="hub-setting-hint">
-          {reports.length === 0
-            ? "No crashes recorded. Reports stay on this device."
-            : `${reports.length} report${reports.length === 1 ? "" : "s"} on this device · latest ${reportTime(reports[0].created_at)}`}
-        </div>
-      </div>
-      <span class="hub-badge" class:amber={reports.length > 0}>{reports.length}</span>
-    </div>
-    <div class="hub-setting-row">
-      <div>
-        <div class="hub-setting-label">Privacy</div>
-        <div class="hub-setting-hint">
-          Reports include error details, app version, and platform. Nothing is
-          uploaded. Review a report before sharing it.
-        </div>
-      </div>
-      <div class="hub-head-actions">
-        <button
-          type="button"
-          class="hub-btn"
-          disabled={reports.length === 0}
-          onclick={() => void copyLatestReport()}
-        >
-          Copy latest report
-        </button>
-        <button
-          type="button"
-          class="hub-btn"
-          disabled={reports.length === 0}
-          onclick={() => void clearReports()}
-        >
-          Clear reports
-        </button>
-      </div>
-    </div>
-    {#if diagnosticsMessage}<p class="hub-saved">{diagnosticsMessage}</p>{/if}
-  </section>
-
-  <div class="hub-footer">
+  <div class="mt-4 flex items-center justify-between gap-3">
     <div>
-      {#if saved}<span class="hub-saved">Saved</span>{/if}
+      {#if saved}<span class="text-xs text-success">Saved</span>{/if}
     </div>
-    <div class="hub-head-actions">
-      <button type="button" class="hub-btn" onclick={reset}>Reset to defaults</button>
-      <button type="button" class="hub-btn-primary" disabled={busy} onclick={() => void apply()}>
+    <div class="flex items-center gap-2">
+      <Button variant="outline" size="sm" class="text-xs" onclick={reset}>
+        Reset to defaults
+      </Button>
+      <Button size="sm" class="text-xs font-semibold" disabled={busy} onclick={() => void apply()}>
         {busy ? "Applying…" : "Apply"}
-      </button>
+      </Button>
     </div>
   </div>
 {/if}

@@ -23,6 +23,8 @@ async function boot() {
   const target = document.getElementById("app")!;
   const label = await getWindowLabel();
   if (label === "hub" || (label === null && hasHubQueryParam())) {
+    document.documentElement.classList.add("dark");
+    await import("./hub/shadcn.css");
     await import("./hub/hub.css");
     const { default: Hub } = await import("./hub/Hub.svelte");
     mount(Hub, { target });
