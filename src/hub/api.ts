@@ -7,11 +7,13 @@ import type {
   HubReminderItem,
   HubSettingsView,
   JoinStartView,
+  LocationResult,
   PairingStartView,
   PairingStatusView,
   ParsedReminderPreview,
   SyncReportView,
   SyncStatusView,
+  WidgetsConfigView,
 } from "./types";
 
 function requireBackend<T>(value: T | null, _what: string): T {
@@ -91,6 +93,23 @@ export async function persistSettings(input: {
     }),
     "Save settings"
   );
+}
+
+export async function fetchWidgetsConfig(): Promise<WidgetsConfigView> {
+  return requireBackend(await safeInvoke<WidgetsConfigView>("get_widgets_config"), "Widgets");
+}
+
+export async function persistWidgetsConfig(
+  config: WidgetsConfigView
+): Promise<WidgetsConfigView> {
+  return requireBackend(
+    await safeInvoke<WidgetsConfigView>("save_widgets_config", { config }),
+    "Save widgets"
+  );
+}
+
+export async function searchLocation(query: string): Promise<LocationResult[]> {
+  return (await safeInvoke<LocationResult[]>("search_location", { query })) ?? [];
 }
 
 export async function openHub(page?: HubPage): Promise<void> {

@@ -1,5 +1,15 @@
 export type HubPage = "console" | "notes" | "reminders" | "devices" | "settings";
 
+export type {
+  EnabledWidgets,
+  LocationResult,
+  PrayerMethod,
+  QuietHours,
+  WidgetId,
+  WidgetsConfigView,
+  WorldClockEntry
+} from "kurobar-ui";
+
 export interface HubNoteItem {
   id: number;
   content: string;
