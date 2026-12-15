@@ -100,7 +100,6 @@ pub fn capture_region(region: CaptureRect) -> Result<RgbaImage, String> {
 
 #[cfg(target_os = "windows")]
 pub fn capture_region(region: CaptureRect) -> Result<RgbaImage, String> {
-    use windows::Win32::Foundation::HANDLE;
     use windows::Win32::Graphics::Gdi::{
         BitBlt, CreateCompatibleDC, CreateDIBSection, DeleteDC, DeleteObject, GetDC, ReleaseDC,
         SelectObject, BITMAPINFO, BITMAPINFOHEADER, BI_RGB, DIB_RGB_COLORS, HBITMAP, HDC,
@@ -140,7 +139,7 @@ pub fn capture_region(region: CaptureRect) -> Result<RgbaImage, String> {
                 &bmi,
                 DIB_RGB_COLORS,
                 &mut bits,
-                None::<HANDLE>,
+                None,
                 0,
             ) {
                 Ok(bitmap) => bitmap,
@@ -188,7 +187,7 @@ pub fn capture_region(region: CaptureRect) -> Result<RgbaImage, String> {
             let _ = DeleteDC(mem_dc);
             pixel_result
         })();
-        let _ = ReleaseDC(None::<windows::Win32::Foundation::HWND>, screen_dc);
+        let _ = ReleaseDC(None, screen_dc);
         result
     }
 }
