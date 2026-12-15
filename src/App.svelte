@@ -18,9 +18,12 @@
     ToolsPanel,
     VoiceStage,
     VolumePeek,
+    WidgetsPanel,
+    PENDING_GLANCE_TTL_MS,
     canAcceptDrop,
     canShowShortcutNotice,
     canStartCapture,
+    glanceActionForState,
     isUtilityState,
     safeInvoke,
     safeListen,
@@ -40,11 +43,17 @@
     type ShelfItemView,
     type ShelfRow,
     type ShelfStatsView,
-    type VolumeSnapshot
+    type VolumeSnapshot,
+    type WidgetCard,
+    type WidgetGlance,
+    type WidgetId,
+    type WidgetSnapshot,
+    type WidgetsConfigView
   } from "kurobar-ui";
   import { convertFileSrc } from "@tauri-apps/api/core";
   import { getCurrentWebview } from "@tauri-apps/api/webview";
   import { openHub } from "./hub/api";
+  import type { HubPage } from "./hub/types";
 
   interface OsSnapshot {
     media: MediaSnapshot;
@@ -75,9 +84,38 @@
   let undoItem = $state<ReminderItem | null>(null);
   let bannerError = $state("");
   let aiTools = $state<AiToolQuota[]>([]);
+  let widgetsConfig = $state<WidgetsConfigView | null>(null);
+  let widgetSnapshots = $state<WidgetSnapshot[]>([]);
+  let pendingGlance = $state<{ glance: WidgetGlance; expiresAt: number } | null>(null);
+  let activeGlanceKey = $state<string | null>(null);
   let theme = $state<"classic" | "instrument">("classic");
   let aiQuotaAlerts = $state(true);
   let hasOpenrouterKey = $state<boolean | null>(null);
+
+  const WIDGET_ORDER: WidgetId[] = [
+    "prayer",
+    "weather",
+    "hijri",
+    "ai_usage",
+    "world_clock",
+    "system",
+  ];
+
+  let widgetCards = $derived.by(() => {
+    const cfg = widgetsConfig;
+    if (!cfg) return [] as WidgetCard[];
+    const cards: WidgetCard[] = [];
+    for (const id of WIDGET_ORDER) {
+      if (!cfg.enabled[id]) continue;
+      if (id === "ai_usage") {
+        cards.push({ id: "ai_usage", tools: aiTools });
+        continue;
+      }
+      const snapshot = widgetSnapshots.find((item) => item.id === id);
+      if (snapshot) cards.push(snapshot);
+    }
+    return cards;
+  });
   let miniMode = $state(false);
   let miniLookX = $state(0);
   let miniLookY = $state(0);
@@ -274,6 +312,9 @@
   let unlistenCaptureError: (() => void) | null = null;
   let unlistenCaptureCancelled: (() => void) | null = null;
   let unlistenDrag: (() => void) | null = null;
+  let unlistenWidgetsConfig: (() => void) | null = null;
+  let unlistenWidgets: (() => void) | null = null;
+  let unlistenWidgetsGlance: (() => void) | null = null;
   let destroyed = false;
 
   function handleShellStateChange(next: NotchState) {
@@ -341,9 +382,37 @@
     transientTimer = setTimeout(() => {
       if (notchState === "volume" || notchState === "peek") {
         peekData = null;
+        activeGlanceKey = null;
         notchState = restingState();
+        showNextDue();
       }
     }, ms);
+  }
+
+  function showWidgetGlance(glance: WidgetGlance) {
+    peekData = {
+      icon: glance.icon,
+      label: glance.label,
+      value: glance.value,
+      accent: glance.accent,
+    };
+    notchState = "peek";
+    activeGlanceKey = glance.dedupe_key;
+    pendingGlance = null;
+    scheduleTransientReset(3500);
+  }
+
+  function handleWidgetGlance(glance: WidgetGlance) {
+    if (glance.dedupe_key === activeGlanceKey) return;
+    if (pendingGlance?.glance.dedupe_key === glance.dedupe_key) return;
+    const action = glanceActionForState(notchState);
+    if (action === "show") {
+      showWidgetGlance(glance);
+    } else if (action === "hold") {
+      if (!pendingGlance || Date.now() > pendingGlance.expiresAt) {
+        pendingGlance = { glance, expiresAt: Date.now() + PENDING_GLANCE_TTL_MS };
+      }
+    }
   }
 
   function presentDue(item: ReminderItem) {
@@ -352,6 +421,7 @@
       transientTimer = null;
     }
     peekData = null;
+    activeGlanceKey = null;
     bannerError = "";
     dueBanner = item;
     notchState = "task";
@@ -371,14 +441,24 @@
     if (isUtilityState(notchState)) return;
     if (dueBanner || undoItem || inputFocused || notchState === "expanded") return;
     const [next, ...rest] = dueQueue;
-    if (!next) return;
-    dueQueue = rest;
-    presentDue(next);
+    if (next) {
+      dueQueue = rest;
+      presentDue(next);
+      return;
+    }
+    if (pendingGlance) {
+      if (Date.now() > pendingGlance.expiresAt) {
+        pendingGlance = null;
+        return;
+      }
+      showWidgetGlance(pendingGlance.glance);
+    }
   }
 
   function handleOsPeek(ev: OsPeekPayload) {
     if (isUtilityState(notchState)) return;
     if (notchState === "expanded" || notchState === "task") return;
+    activeGlanceKey = null;
     if (ev.kind === "volume") {
       os.volume = { percent: ev.percent, muted: ev.muted };
       notchState = "volume";
@@ -579,8 +659,8 @@
     document.querySelector<HTMLInputElement>(".notes-panel .composer-input")?.focus();
   }
 
-  function handleOpenHub() {
-    void openHub();
+  function handleOpenHub(page?: HubPage) {
+    void openHub(page);
     activeTool = "home";
     inputFocused = false;
     sliderDragging = false;
@@ -1118,6 +1198,16 @@
     } catch {
       // Reminders are optional at startup; the due listener will still fire.
     }
+    try {
+      const [widgetCfg, snaps] = await Promise.all([
+        safeInvoke<WidgetsConfigView>("get_widgets_config"),
+        safeInvoke<WidgetSnapshot[]>("get_widgets_snapshot"),
+      ]);
+      if (widgetCfg) widgetsConfig = widgetCfg;
+      if (snaps) widgetSnapshots = snaps;
+    } catch {
+      // Widgets are optional at startup; listeners will still fire.
+    }
     unlistenDue = await safeListen<ReminderItem>("reminder-due", enqueueDue);
     unlistenAi = await safeListen<AiToolQuota[]>("ai-usage-updated", (list) => {
       aiTools = list;
@@ -1150,6 +1240,19 @@
       }
     });
     unlistenPeek = await safeListen<OsPeekPayload>("os-peek", handleOsPeek);
+    unlistenWidgetsConfig = await safeListen<WidgetsConfigView>(
+      "widgets-config-updated",
+      (cfg) => {
+        widgetsConfig = cfg;
+      }
+    );
+    unlistenWidgets = await safeListen<WidgetSnapshot[]>("widgets-updated", (snaps) => {
+      widgetSnapshots = snaps;
+    });
+    unlistenWidgetsGlance = await safeListen<WidgetGlance>(
+      "widgets-glance",
+      handleWidgetGlance
+    );
     unlistenCursor = await safeListen<{ x: number; y: number }>("cursor-look", (pt) => {
       miniLookX = pt.x;
       miniLookY = pt.y;
@@ -1182,6 +1285,9 @@
       unlistenCaptureError?.();
       unlistenCaptureCancelled?.();
       unlistenDrag?.();
+      unlistenWidgetsConfig?.();
+      unlistenWidgets?.();
+      unlistenWidgetsGlance?.();
       return;
     }
     void fetchShelf().catch(() => {});
@@ -1213,6 +1319,9 @@
     unlistenCaptureError?.();
     unlistenCaptureCancelled?.();
     unlistenDrag?.();
+    unlistenWidgetsConfig?.();
+    unlistenWidgets?.();
+    unlistenWidgetsGlance?.();
     window.removeEventListener("keydown", handleGlobalKey);
     window.removeEventListener("blur", handleWindowBlur);
   });
@@ -1373,6 +1482,8 @@
               onAction={handleMediaAction}
               onDraggingChange={(d) => (sliderDragging = d)}
             />
+          {:else if activeTool === "widgets"}
+            <WidgetsPanel cards={widgetCards} onManage={() => handleOpenHub("settings")} />
           {:else if activeTool === "more"}
             <ToolsPanel
               onSelectTool={(tool) => (activeTool = tool)}
