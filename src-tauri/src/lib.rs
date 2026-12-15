@@ -81,6 +81,7 @@ pub fn run() {
                 config_dir: app_data.clone(),
             });
             app.manage(widgets::WidgetState::new(app_data.clone()));
+            widgets::spawn_widget_engine(app.handle().clone());
             app.manage(voice::VoiceRuntime::new(app_data));
 
             if let Some(main_win) = app.get_webview_window("main") {
@@ -207,6 +208,7 @@ pub fn run() {
             widgets::get_widgets_config,
             widgets::save_widgets_config,
             widgets::get_widgets_snapshot,
+            widgets::search_location,
             hub::open_hub,
         ])
         .run(tauri::generate_context!())
