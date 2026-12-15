@@ -55,7 +55,8 @@ jobs:
             patchelf \
             libgtk-3-dev \
             libasound2-dev \
-            libdbus-1-dev
+            libdbus-1-dev \
+            gnupg
       - name: Verify tag matches app version
         if: startsWith(github.ref, 'refs/tags/')
         working-directory: core
@@ -66,11 +67,32 @@ jobs:
             echo "::error::Tag $GITHUB_REF_NAME does not match app version v$version"
             exit 1
           fi
+      - name: Import GPG signing key
+        if: matrix.name == 'linux'
+        env:
+          GPG_PRIVATE_KEY: ${{ secrets.GPG_PRIVATE_KEY }}
+        run: |
+          if [ -z "$GPG_PRIVATE_KEY" ]; then
+            echo "::error::GPG_PRIVATE_KEY secret is missing"
+            exit 1
+          fi
+          echo "$GPG_PRIVATE_KEY" | gpg --batch --import
+          key_id="$(gpg --list-secret-keys --with-colons | awk -F: '$1 == "fpr" { print $10; exit }')"
+          if [ -z "$key_id" ]; then
+            echo "::error::No GPG secret key found after import"
+            exit 1
+          fi
+          echo "GPG_KEY_ID=$key_id" >> "$GITHUB_ENV"
       - name: Frontend dependencies
         working-directory: core
         run: npm ci
       - name: Build bundles
         working-directory: core
+        env:
+          SIGN: ${{ matrix.name == 'linux' && '1' || '0' }}
+          SIGN_KEY: ${{ matrix.name == 'linux' && env.GPG_KEY_ID || '' }}
+          APPIMAGETOOL_SIGN_PASSPHRASE: ${{ matrix.name == 'linux' && secrets.GPG_PASSPHRASE || '' }}
+          APPIMAGETOOL_FORCE_SIGN: ${{ matrix.name == 'linux' && '1' || '0' }}
         run: npm run tauri -- build --bundles ${{ matrix.bundles }} --ci
       - name: Upload Linux bundles
         if: matrix.name == 'linux'
@@ -97,17 +119,42 @@ jobs:
     needs: build
     runs-on: ubuntu-22.04
     steps:
+      - name: Checkout desktop
+        uses: actions/checkout@v4
+      - name: Import GPG signing key
+        env:
+          GPG_PRIVATE_KEY: ${{ secrets.GPG_PRIVATE_KEY }}
+        run: |
+          if [ -z "$GPG_PRIVATE_KEY" ]; then
+            echo "::error::GPG_PRIVATE_KEY secret is missing"
+            exit 1
+          fi
+          echo "$GPG_PRIVATE_KEY" | gpg --batch --import
+          key_id="$(gpg --list-secret-keys --with-colons | awk -F: '$1 == "fpr" { print $10; exit }')"
+          if [ -z "$key_id" ]; then
+            echo "::error::No GPG secret key found after import"
+            exit 1
+          fi
+          echo "GPG_KEY_ID=$key_id" >> "$GITHUB_ENV"
       - name: Download bundles
         uses: actions/download-artifact@v4
         with:
           path: dist
           merge-multiple: true
-      - name: Collect bundles and generate checksums
+      - name: Collect bundles, generate and sign checksums
+        env:
+          GPG_PASSPHRASE: ${{ secrets.GPG_PASSPHRASE }}
         run: |
           mkdir -p release
           find dist -type f -exec cp {} release/ \;
+          cp assets/keys/kurobar-release-signing-key.asc release/
           cd release
           sha256sum * > SHA256SUMS.txt
+          gpg --batch --yes --pinentry-mode loopback \
+            --passphrase "$GPG_PASSPHRASE" \
+            --local-user "$GPG_KEY_ID" \
+            --armor --detach-sign --output SHA256SUMS.txt.asc SHA256SUMS.txt
+          gpg --verify SHA256SUMS.txt.asc SHA256SUMS.txt
           ls -la
       - name: Publish release
         uses: softprops/action-gh-release@v2
