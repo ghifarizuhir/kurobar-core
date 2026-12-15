@@ -1,9 +1,11 @@
 pub mod clock;
+pub mod glance;
 pub mod hijri;
 pub mod prayer;
 pub mod system;
 pub mod weather;
 
+use glance::GlanceState;
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 use std::sync::Mutex;
@@ -240,15 +242,18 @@ pub struct WidgetState {
     pub config_dir: PathBuf,
     pub config: Mutex<WidgetsConfig>,
     pub snapshots: Mutex<Vec<WidgetSnapshot>>,
+    pub glance: Mutex<GlanceState>,
 }
 
 impl WidgetState {
     pub fn new(config_dir: PathBuf) -> Self {
         let config = crate::config::load_widgets_config(&config_dir);
+        let glance = glance::load_glance_state(&config_dir.join("widgets-state.json"));
         Self {
             config_dir,
             config: Mutex::new(config),
             snapshots: Mutex::new(Vec::new()),
+            glance: Mutex::new(glance),
         }
     }
 }
