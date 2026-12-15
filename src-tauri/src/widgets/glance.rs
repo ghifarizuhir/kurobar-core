@@ -55,6 +55,34 @@ pub fn save_glance_state(path: &Path, state: &GlanceState) -> Result<(), String>
     fs::write(path, json).map_err(|e| e.to_string())
 }
 
+pub fn reset_for_config_change(
+    state: &mut GlanceState,
+    location_changed: bool,
+    weather_enabled: bool,
+    weather_glances: bool,
+) -> bool {
+    let mut changed = false;
+    if location_changed
+        && (state.prayer_date.is_some() || state.prayer_name.is_some())
+    {
+        state.prayer_date = None;
+        state.prayer_name = None;
+        changed = true;
+    }
+    let reset_weather = location_changed || !weather_enabled || !weather_glances;
+    if reset_weather
+        && (state.weather_signature.is_some()
+            || state.weather_rain_key.is_some()
+            || state.weather_last_glance_at != 0)
+    {
+        state.weather_signature = None;
+        state.weather_rain_key = None;
+        state.weather_last_glance_at = 0;
+        changed = true;
+    }
+    changed
+}
+
 pub fn is_quiet_now(now_local: NaiveTime, quiet: &QuietHours) -> bool {
     if !quiet.enabled {
         return false;
@@ -559,6 +587,41 @@ mod tests {
         let events = evaluate_glances(&config, now, &mut state, Some(&cache), false);
         assert_eq!(events.len(), 1);
         assert_eq!(events[0].label, "Rain soon");
+    }
+
+    #[test]
+    fn resets_glance_fields_for_config_changes() {
+        let mut state = GlanceState {
+            prayer_date: Some("2026-12-15".to_string()),
+            prayer_name: Some("Maghrib".to_string()),
+            weather_signature: Some("2026-12-15:midday:rain".to_string()),
+            weather_last_glance_at: 99,
+            weather_rain_key: Some("rain:2026-12-15:13:00".to_string()),
+            updated_date: Some("2026-12-15".to_string()),
+        };
+        assert!(reset_for_config_change(&mut state, true, true, true));
+        assert_eq!(state.prayer_date, None);
+        assert_eq!(state.prayer_name, None);
+        assert_eq!(state.weather_signature, None);
+        assert_eq!(state.weather_last_glance_at, 0);
+        assert_eq!(state.weather_rain_key, None);
+        assert_eq!(state.updated_date.as_deref(), Some("2026-12-15"));
+        assert!(!reset_for_config_change(&mut state, true, true, true));
+
+        let mut prayer = GlanceState {
+            prayer_date: Some("2026-12-15".to_string()),
+            prayer_name: Some("Isha".to_string()),
+            weather_signature: Some("2026-12-15:evening:clear".to_string()),
+            weather_last_glance_at: 55,
+            weather_rain_key: Some("rain:2026-12-15:18:00".to_string()),
+            updated_date: Some("2026-12-15".to_string()),
+        };
+        assert!(reset_for_config_change(&mut prayer, false, false, true));
+        assert_eq!(prayer.prayer_name.as_deref(), Some("Isha"));
+        assert_eq!(prayer.weather_signature, None);
+        assert_eq!(prayer.weather_rain_key, None);
+        assert_eq!(prayer.weather_last_glance_at, 0);
+        assert!(!reset_for_config_change(&mut prayer, false, false, true));
     }
 
     #[test]

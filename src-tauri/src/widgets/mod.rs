@@ -6,10 +6,10 @@ pub mod system;
 pub mod weather;
 
 use chrono::{DateTime, Utc};
-use glance::GlanceState;
+use glance::{GlanceState, WidgetGlanceEvent};
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Mutex;
 use std::time::Duration as StdDuration;
 use system::{SystemMonitor, SystemSample};
@@ -243,14 +243,38 @@ pub enum WidgetSnapshot {
     },
 }
 
+#[derive(Default)]
+struct GlanceDelivery {
+    ready: bool,
+    queue: Vec<WidgetGlanceEvent>,
+}
+
+impl GlanceDelivery {
+    fn push(&mut self, event: WidgetGlanceEvent) -> bool {
+        if self.ready {
+            true
+        } else {
+            self.queue.push(event);
+            false
+        }
+    }
+
+    fn mark_ready(&mut self) -> Vec<WidgetGlanceEvent> {
+        self.ready = true;
+        std::mem::take(&mut self.queue)
+    }
+}
+
 pub struct WidgetState {
     pub config_dir: PathBuf,
     pub config: Mutex<WidgetsConfig>,
     pub snapshots: Mutex<Vec<WidgetSnapshot>>,
     pub glance: Mutex<GlanceState>,
     pub system: Mutex<SystemMonitor>,
+    delivery: Mutex<GlanceDelivery>,
     weather_fetching: AtomicBool,
     weather_failed: AtomicBool,
+    weather_last_attempt: AtomicU64,
 }
 
 impl WidgetState {
@@ -263,8 +287,10 @@ impl WidgetState {
             snapshots: Mutex::new(Vec::new()),
             glance: Mutex::new(glance),
             system: Mutex::new(SystemMonitor::new()),
+            delivery: Mutex::new(GlanceDelivery::default()),
             weather_fetching: AtomicBool::new(false),
             weather_failed: AtomicBool::new(false),
+            weather_last_attempt: AtomicU64::new(0),
         }
     }
 }
@@ -333,19 +359,52 @@ pub fn save_widgets_config(
     }
     let _ = app.emit("widgets-config-updated", &config);
 
-    let location_changed = previous_location != config.location;
-    if location_changed || !config.enabled.weather || !config.weather_glances {
-        if let Ok(mut glance) = state.glance.lock() {
-            glance.weather_signature = None;
-            glance.weather_rain_key = None;
-            glance.weather_last_glance_at = 0;
-        }
+    let location_changed = previous_location.as_ref() != config.location.as_ref();
+    if let Ok(mut glance_state) = state.glance.lock() {
+        let _ = reset_glance_for_config(
+            &state.config_dir,
+            &mut glance_state,
+            previous_location.as_ref(),
+            &config,
+        );
+    }
+    if location_changed {
+        state.weather_last_attempt.store(0, Ordering::Relaxed);
     }
     state.weather_failed.store(false, Ordering::Relaxed);
 
     recompute_now(&app);
     maybe_fetch_weather(&app);
     Ok(config)
+}
+
+fn reset_glance_for_config(
+    config_dir: &Path,
+    state: &mut GlanceState,
+    previous_location: Option<&WidgetLocation>,
+    config: &WidgetsConfig,
+) -> Result<bool, String> {
+    let location_changed = previous_location != config.location.as_ref();
+    if glance::reset_for_config_change(
+        state,
+        location_changed,
+        config.enabled.weather,
+        config.weather_glances,
+    ) {
+        glance::save_glance_state(&glance_state_path(config_dir), state)?;
+        Ok(true)
+    } else {
+        Ok(false)
+    }
+}
+
+#[tauri::command]
+pub fn widgets_ready(state: tauri::State<WidgetState>) -> Vec<WidgetGlanceEvent> {
+    state
+        .delivery
+        .lock()
+        .map(|mut delivery| delivery.mark_ready())
+        .unwrap_or_default()
 }
 
 #[tauri::command]
@@ -598,7 +657,41 @@ fn recompute_now(app: &AppHandle) {
         })
         .unwrap_or_default();
     for event in events {
-        let _ = app.emit("widgets-glance", &event);
+        let should_emit = state
+            .delivery
+            .lock()
+            .map(|mut delivery| delivery.push(event.clone()))
+            .unwrap_or(false);
+        if should_emit {
+            let _ = app.emit("widgets-glance", &event);
+        }
+    }
+}
+
+fn fetch_result_matches_config(config: &WidgetsConfig, location_key: &str) -> bool {
+    config.enabled.weather
+        && config
+            .location
+            .as_ref()
+            .is_some_and(|location| weather::location_key(location) == location_key)
+}
+
+fn weather_fetch_due(
+    cache: Option<&WeatherCache>,
+    location: &WidgetLocation,
+    now_unix: u64,
+    last_attempt_at: u64,
+) -> bool {
+    let attempt_due =
+        last_attempt_at == 0 || now_unix.saturating_sub(last_attempt_at) >= 30 * 60;
+    if !attempt_due {
+        return false;
+    }
+    match cache {
+        Some(cache) if cache.location_key == weather::location_key(location) => {
+            now_unix.saturating_sub(cache.fetched_at) >= 30 * 60
+        }
+        _ => true,
     }
 }
 
@@ -617,13 +710,16 @@ fn maybe_fetch_weather(app: &AppHandle) {
     };
     let cache_path = weather_cache_path(&state.config_dir);
     let now_unix = Utc::now().timestamp().max(0) as u64;
-    let needs_fetch = match weather::load_cache(&cache_path, &location) {
-        Some(cache) => now_unix.saturating_sub(cache.fetched_at) >= 30 * 60,
-        None => true,
-    };
-    if !needs_fetch || state.weather_fetching.swap(true, Ordering::SeqCst) {
+    let cache = weather::load_cache(&cache_path, &location);
+    let last_attempt = state.weather_last_attempt.load(Ordering::Relaxed);
+    if !weather_fetch_due(cache.as_ref(), &location, now_unix, last_attempt) {
         return;
     }
+    if state.weather_fetching.swap(true, Ordering::SeqCst) {
+        return;
+    }
+    state.weather_last_attempt.store(now_unix, Ordering::Relaxed);
+    let request_key = weather::location_key(&location);
 
     let app_handle = app.clone();
     tauri::async_runtime::spawn(async move {
@@ -635,22 +731,33 @@ fn maybe_fetch_weather(app: &AppHandle) {
             Err(_) => Err("Couldn't load weather data".to_string()),
         };
         let state = app_handle.state::<WidgetState>();
+        let current_config = state
+            .config
+            .lock()
+            .map(|config| config.clone())
+            .unwrap_or_default();
+        let matches = fetch_result_matches_config(&current_config, &request_key);
         match result {
             Ok(data) => {
-                let cache = WeatherCache {
-                    location_key: weather::location_key(&location),
-                    fetched_at: Utc::now().timestamp().max(0) as u64,
-                    data,
-                };
-                let _ = weather::save_cache(&weather_cache_path(&state.config_dir), &cache);
-                state.weather_failed.store(false, Ordering::Relaxed);
+                if matches {
+                    let cache = WeatherCache {
+                        location_key: request_key,
+                        fetched_at: Utc::now().timestamp().max(0) as u64,
+                        data,
+                    };
+                    let _ = weather::save_cache(&weather_cache_path(&state.config_dir), &cache);
+                    state.weather_failed.store(false, Ordering::Relaxed);
+                }
             }
             Err(_) => {
-                state.weather_failed.store(true, Ordering::Relaxed);
+                if matches {
+                    state.weather_failed.store(true, Ordering::Relaxed);
+                }
             }
         }
         state.weather_fetching.store(false, Ordering::SeqCst);
         recompute_now(&app_handle);
+        maybe_fetch_weather(&app_handle);
     });
 }
 
@@ -931,6 +1038,116 @@ mod tests {
             }
             _ => panic!("expected hijri snapshot"),
         }
+    }
+
+    #[test]
+    fn delivery_queues_until_frontend_ready() {
+        let mut delivery = GlanceDelivery::default();
+        let event = WidgetGlanceEvent {
+            widget_id: "prayer".to_string(),
+            icon: "prayer".to_string(),
+            label: "Maghrib 18:02".to_string(),
+            value: "14m".to_string(),
+            accent: "var(--accent)".to_string(),
+            dedupe_key: "prayer:2026-12-15:Maghrib".to_string(),
+        };
+        assert!(!delivery.push(event.clone()));
+        let drained = delivery.mark_ready();
+        assert_eq!(drained, vec![event.clone()]);
+        assert!(delivery.push(event));
+        assert!(delivery.mark_ready().is_empty());
+    }
+
+    #[test]
+    fn persisted_glance_reset_for_location_and_weather_change() {
+        let dir = std::env::temp_dir().join(format!("notch-widget-reset-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let initial = GlanceState {
+            prayer_date: Some("2026-12-15".to_string()),
+            prayer_name: Some("Maghrib".to_string()),
+            weather_signature: Some("2026-12-15:midday:rain".to_string()),
+            weather_last_glance_at: 99,
+            weather_rain_key: Some("rain:2026-12-15:13:00".to_string()),
+            updated_date: Some("2026-12-15".to_string()),
+        };
+        glance::save_glance_state(&glance_state_path(&dir), &initial).unwrap();
+
+        let old_location = WidgetLocation {
+            label: "Jakarta".to_string(),
+            latitude: -6.2088,
+            longitude: 106.8456,
+            timezone: "Asia/Jakarta".to_string(),
+        };
+        let mut config = all_widgets_config();
+        config.location = Some(WidgetLocation {
+            label: "Bandung".to_string(),
+            latitude: -6.9175,
+            longitude: 107.6191,
+            timezone: "Asia/Jakarta".to_string(),
+        });
+        let mut state = initial.clone();
+        assert!(reset_glance_for_config(&dir, &mut state, Some(&old_location), &config).unwrap());
+        assert_eq!(state.prayer_name, None);
+        assert_eq!(state.weather_signature, None);
+        let persisted = glance::load_glance_state(&glance_state_path(&dir));
+        assert_eq!(persisted, state);
+        assert!(!reset_glance_for_config(&dir, &mut state, config.location.as_ref(), &config).unwrap());
+
+        let mut weather_only = initial;
+        let mut same_location = config.clone();
+        same_location.enabled.weather = false;
+        assert!(reset_glance_for_config(
+            &dir,
+            &mut weather_only,
+            same_location.location.as_ref(),
+            &same_location
+        )
+        .unwrap());
+        assert_eq!(weather_only.prayer_name.as_deref(), Some("Maghrib"));
+        assert_eq!(weather_only.weather_signature, None);
+        assert_eq!(
+            glance::load_glance_state(&glance_state_path(&dir)),
+            weather_only
+        );
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn weather_fetch_due_respects_retry_interval() {
+        let config = all_widgets_config();
+        let location = config.location.as_ref().unwrap();
+        let now = 10_000;
+        let fresh = WeatherCache {
+            location_key: weather::location_key(location),
+            fetched_at: now - 60,
+            data: sample_cache(location).data,
+        };
+        assert!(!weather_fetch_due(Some(&fresh), location, now, 0));
+
+        let old = WeatherCache {
+            fetched_at: now - 31 * 60,
+            ..fresh.clone()
+        };
+        assert!(weather_fetch_due(Some(&old), location, now, 0));
+        assert!(!weather_fetch_due(Some(&old), location, now, now - 10 * 60));
+        assert!(weather_fetch_due(Some(&old), location, now, now - 31 * 60));
+        assert!(!weather_fetch_due(None, location, now, now - 10 * 60));
+        assert!(weather_fetch_due(None, location, now, now - 31 * 60));
+    }
+
+    #[test]
+    fn fetch_result_matches_current_config_and_location() {
+        let config = all_widgets_config();
+        let location = config.location.as_ref().unwrap();
+        let key = weather::location_key(location);
+        assert!(fetch_result_matches_config(&config, &key));
+        let mut other = all_widgets_config();
+        other.location.as_mut().unwrap().latitude = 1.0;
+        assert!(!fetch_result_matches_config(&other, &key));
+        let mut disabled = all_widgets_config();
+        disabled.enabled.weather = false;
+        assert!(!fetch_result_matches_config(&disabled, &key));
     }
 
     #[test]

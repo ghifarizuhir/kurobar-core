@@ -208,6 +208,7 @@ pub fn run() {
             widgets::get_widgets_config,
             widgets::save_widgets_config,
             widgets::get_widgets_snapshot,
+            widgets::widgets_ready,
             widgets::search_location,
             hub::open_hub,
         ])
