@@ -251,7 +251,7 @@
     }
   }
 
-  const badgeBase = "px-2 text-[10px] font-semibold tracking-wide";
+  const badgeBase = "px-2 text-[11px] font-semibold tracking-wide";
   const successBadge = `${badgeBase} border-success/30 bg-success/15 text-success`;
   const mutedBadge = `${badgeBase} border-border bg-secondary text-muted-foreground`;
   const warningBadge = `${badgeBase} border-warning/30 bg-warning/15 text-warning`;
@@ -270,7 +270,7 @@
         </div>
         <div class="flex min-w-0 flex-col gap-3">
           <div class="flex flex-col gap-2">
-            <code class="rounded-md border border-border bg-background p-2.5 font-mono text-[10px] leading-relaxed break-all text-muted-foreground">{p.uri}</code>
+            <code class="rounded-md border border-border bg-background p-2.5 font-mono text-[11px] leading-relaxed break-all text-muted-foreground">{p.uri}</code>
             <Button
               variant="outline"
               size="sm"
@@ -478,7 +478,7 @@
                     "size-2 shrink-0 rounded-full bg-muted-foreground/70",
                     device.id === status.device_id &&
                       status.connected &&
-                      "bg-success shadow-[0_0_8px_rgba(16,185,129,0.35)]",
+                      "bg-success shadow-[0_0_8px_color-mix(in_srgb,var(--success)_35%,transparent)]",
                   )}
                 ></span>
                 <div class="min-w-0">

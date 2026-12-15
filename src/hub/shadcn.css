@@ -111,6 +111,8 @@
   --destructive: oklch(0.704 0.191 22.216);
   --success: #10b981;
   --warning: #f59e0b;
+  --close-hover: #7f1d1d;
+  --close-hover-foreground: #fef2f2;
   --border: #27272a;
   --input: #27272a;
   --ring: #a1a1aa;
@@ -156,6 +158,8 @@
   --color-destructive: var(--destructive);
   --color-success: var(--success);
   --color-warning: var(--warning);
+  --color-close-hover: var(--close-hover);
+  --color-close-hover-foreground: var(--close-hover-foreground);
   --color-border: var(--border);
   --color-input: var(--input);
   --color-ring: var(--ring);
@@ -198,4 +202,22 @@
 
 :root [data-slot]:focus-visible {
   outline: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  /* Keep color/opacity feedback legible while removing spatial/height motion */
+  *,
+  *::before,
+  *::after {
+    scroll-behavior: auto !important;
+    transition-property: color, background-color, border-color, opacity !important;
+    transition-duration: 120ms !important;
+  }
+
+  [data-state="open"],
+  [data-state="closed"],
+  .animate-in,
+  .animate-out {
+    animation-duration: 1ms !important;
+  }
 }

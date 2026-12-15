@@ -70,6 +70,7 @@
 
   let theme = $state<Theme>("classic");
   let autostart = $state(false);
+  let minimizeFullscreen = $state(false);
   let alerts = $state(true);
   let keyInput = $state("");
   let maskedKey = $state<string | null>(null);
@@ -99,6 +100,7 @@
       const settings = await fetchSettings();
       theme = settings.theme === "instrument" ? "instrument" : "classic";
       autostart = settings.autostart;
+      minimizeFullscreen = settings.minimize_fullscreen;
       alerts = settings.ai_quota_alerts;
       maskedKey = settings.openrouter_key_masked;
       widgetsConfig = await fetchWidgetsConfig();
@@ -222,10 +224,15 @@
       const updated = await persistSettings({
         theme,
         autostart,
+        minimize_fullscreen: minimizeFullscreen,
         ai_quota_alerts: alerts,
         openrouter_api_key: keyInput.trim() || undefined,
       });
       const updatedWidgets = await persistWidgetsConfig(widgetsConfig);
+      theme = updated.theme === "instrument" ? "instrument" : "classic";
+      autostart = updated.autostart;
+      minimizeFullscreen = updated.minimize_fullscreen;
+      alerts = updated.ai_quota_alerts;
       maskedKey = updated.openrouter_key_masked;
       widgetsConfig = updatedWidgets;
       keyInput = "";
@@ -364,17 +371,16 @@
         <Field.Field
           orientation="horizontal"
           class="gap-4 px-3.5 py-3"
-          data-disabled={true}
         >
           <Field.Content class="gap-0.5">
             <Field.Label for="setting-minimize-idle" class="text-[13px] leading-snug font-normal">
-              Minimize when idle
+              Minimize when maximized
             </Field.Label>
             <Field.Description class="text-[11px] leading-snug text-muted-foreground">
-              Not available in this version.
+              Shrink the notch to a slim bar when the active window is maximized.
             </Field.Description>
           </Field.Content>
-          <Switch id="setting-minimize-idle" disabled />
+          <Switch id="setting-minimize-idle" bind:checked={minimizeFullscreen} />
         </Field.Field>
       </Card.Content>
     </Card.Root>
@@ -646,7 +652,7 @@
           </Field.Content>
           <Badge
             variant="outline"
-            class="border-success/30 bg-success/15 px-2 text-[10px] font-semibold tracking-wide text-success"
+            class="border-success/30 bg-success/15 px-2 text-[11px] font-semibold tracking-wide text-success"
           >
             Local
           </Badge>
@@ -703,8 +709,8 @@
           <Badge
             variant="outline"
             class={reports.length > 0
-              ? "border-warning/30 bg-warning/15 px-2 text-[10px] font-semibold tracking-wide text-warning"
-              : "border-border bg-secondary px-2 text-[10px] font-semibold tracking-wide text-muted-foreground"}
+              ? "border-warning/30 bg-warning/15 px-2 text-[11px] font-semibold tracking-wide text-warning"
+              : "border-border bg-secondary px-2 text-[11px] font-semibold tracking-wide text-muted-foreground"}
           >
             {reports.length}
           </Badge>

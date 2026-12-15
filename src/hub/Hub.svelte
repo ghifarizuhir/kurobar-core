@@ -158,7 +158,7 @@
           type="button"
           variant="ghost"
           size="icon-sm"
-          class="size-7 rounded-md text-[13px] leading-none text-muted-foreground hover:bg-secondary hover:text-foreground"
+          class="size-8 rounded-md text-[13px] leading-none text-muted-foreground hover:bg-secondary hover:text-foreground"
           aria-label="Minimize"
           title="Minimize"
           onclick={() => void win?.minimize()}
@@ -167,7 +167,7 @@
           type="button"
           variant="ghost"
           size="icon-sm"
-          class="size-7 rounded-md text-[13px] leading-none text-muted-foreground hover:bg-secondary hover:text-foreground"
+          class="size-8 rounded-md text-[13px] leading-none text-muted-foreground hover:bg-secondary hover:text-foreground"
           aria-label={maximized ? "Restore" : "Maximize"}
           title={maximized ? "Restore" : "Maximize"}
           onclick={() => void win?.toggleMaximize()}
@@ -176,7 +176,7 @@
           type="button"
           variant="ghost"
           size="icon-sm"
-          class="size-7 rounded-md text-[13px] leading-none text-muted-foreground hover:bg-[#7f1d1d] hover:text-[#fef2f2]"
+          class="size-8 rounded-md text-[13px] leading-none text-muted-foreground hover:bg-close-hover hover:text-close-hover-foreground"
           aria-label="Close"
           title="Close"
           onclick={() => void win?.close()}

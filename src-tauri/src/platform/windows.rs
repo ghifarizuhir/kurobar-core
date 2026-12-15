@@ -11,11 +11,18 @@ use windows::Media::MediaPlaybackAutoRepeatMode;
 use windows::Storage::Streams::{DataReader, IRandomAccessStreamWithContentType};
 use windows::Win32::Media::Audio::Endpoints::IAudioEndpointVolume;
 use windows::Win32::Media::Audio::{eConsole, eRender, IMMDeviceEnumerator, MMDeviceEnumerator};
+use windows::Win32::Foundation::RECT;
+use windows::Win32::Graphics::Gdi::{
+    GetMonitorInfoW, MonitorFromWindow, MONITORINFO, MONITOR_DEFAULTTONEAREST,
+};
 use windows::Win32::System::Com::{
     CoCreateInstance, CoInitializeEx, CoUninitialize, CLSCTX_ALL, COINIT_MULTITHREADED,
 };
 use windows::Win32::System::Power::{GetSystemPowerStatus, SYSTEM_POWER_STATUS};
 use windows::Win32::UI::Input::KeyboardAndMouse::{GetKeyState, VK_CAPITAL};
+use windows::Win32::UI::WindowsAndMessaging::{
+    GetClassNameW, GetForegroundWindow, GetWindowRect, GetWindowThreadProcessId, IsZoomed,
+};
 
 pub struct WindowsProvider;
 
@@ -208,14 +215,62 @@ fn read_media() -> MediaSnapshot {
     }
 }
 
+fn read_window_state() -> (bool, bool) {
+    unsafe {
+        let hwnd = GetForegroundWindow();
+        if hwnd.0.is_null() {
+            return (false, false);
+        }
+        let mut pid = 0u32;
+        GetWindowThreadProcessId(hwnd, Some(&mut pid));
+        if pid == std::process::id() {
+            return (false, false);
+        }
+        let mut class_buf = [0u16; 64];
+        let len = GetClassNameW(hwnd, &mut class_buf);
+        if len > 0 {
+            let class_name = String::from_utf16_lossy(&class_buf[..len as usize]);
+            if matches!(
+                class_name.as_str(),
+                "Progman" | "WorkerW" | "Shell_TrayWnd" | "Shell_SecondaryTrayWnd"
+            ) {
+                return (false, false);
+            }
+        }
+        let maximized = IsZoomed(hwnd).as_bool();
+        let mut rect = RECT::default();
+        if GetWindowRect(hwnd, &mut rect).is_err() {
+            return (false, maximized);
+        }
+        let monitor = MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST);
+        let mut info = MONITORINFO {
+            cbSize: std::mem::size_of::<MONITORINFO>() as u32,
+            ..Default::default()
+        };
+        if !GetMonitorInfoW(monitor, &mut info).as_bool() {
+            return (false, maximized);
+        }
+        let m = info.rcMonitor;
+        let fullscreen = !maximized
+            && rect.left <= m.left
+            && rect.top <= m.top
+            && rect.right >= m.right
+            && rect.bottom >= m.bottom;
+        (fullscreen, maximized)
+    }
+}
+
 impl PlatformProvider for WindowsProvider {
     fn get_snapshot(&self) -> OsSnapshot {
+        let (fullscreen_active, maximized_active) = read_window_state();
         OsSnapshot {
             media: read_media(),
             volume: read_volume(),
             battery: read_battery(),
             bluetooth: Vec::new(),
             caps_lock: read_caps_lock(),
+            fullscreen_active,
+            maximized_active,
         }
     }
 

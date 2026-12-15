@@ -220,7 +220,7 @@
       <Badge
         variant="outline"
         class={cn(
-          "px-2 text-[10px] font-semibold tracking-wide",
+          "px-2 text-[11px] font-semibold tracking-wide",
           last.kind === "reminder"
             ? "border-warning/30 bg-warning/15 text-warning"
             : "border-success/30 bg-success/15 text-success",

@@ -81,6 +81,7 @@ export async function fetchSettings(): Promise<HubSettingsView> {
 export async function persistSettings(input: {
   theme: string;
   autostart: boolean;
+  minimize_fullscreen: boolean;
   ai_quota_alerts: boolean;
   openrouter_api_key?: string;
 }): Promise<HubSettingsView> {
@@ -88,6 +89,7 @@ export async function persistSettings(input: {
     await safeInvoke<HubSettingsView>("save_settings", {
       theme: input.theme,
       autostart: input.autostart,
+      minimize_fullscreen: input.minimize_fullscreen,
       ai_quota_alerts: input.ai_quota_alerts,
       openrouter_api_key: input.openrouter_api_key ?? null,
     }),

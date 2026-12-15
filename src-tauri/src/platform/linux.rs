@@ -353,14 +353,88 @@ fn read_bluetooth() -> Vec<BluetoothDevice> {
     Vec::new()
 }
 
+fn is_kurobar_window_class(raw: &str) -> bool {
+    let lower = raw.to_ascii_lowercase();
+    lower.contains("kurobar") || lower.contains("notch-mvp")
+}
+
+fn parse_x11_active_window_id(raw: &str) -> Option<&str> {
+    raw.split_whitespace()
+        .map(|part| part.trim_end_matches(','))
+        .find(|part| part.starts_with("0x"))
+        .filter(|id| *id != "0x0")
+}
+
+fn is_x11_window_fullscreen(props: &str) -> bool {
+    props.contains("_NET_WM_STATE_FULLSCREEN") && !is_kurobar_window_class(props)
+}
+
+fn is_x11_window_maximized(props: &str) -> bool {
+    (props.contains("_NET_WM_STATE_MAXIMIZED_HORZ")
+        || props.contains("_NET_WM_STATE_MAXIMIZED_VERT"))
+        && !props.contains("_NET_WM_STATE_FULLSCREEN")
+        && !is_kurobar_window_class(props)
+}
+
+fn read_x11_window_state() -> (bool, bool) {
+    let Some(active_raw) = run_cmd("xprop", &["-root", "_NET_ACTIVE_WINDOW"]) else {
+        return (false, false);
+    };
+    let Some(win_id) = parse_x11_active_window_id(&active_raw) else {
+        return (false, false);
+    };
+    let Some(props) = run_cmd("xprop", &["-id", win_id, "_NET_WM_STATE", "WM_CLASS"]) else {
+        return (false, false);
+    };
+    (
+        is_x11_window_fullscreen(&props),
+        is_x11_window_maximized(&props),
+    )
+}
+
+fn read_wayland_window_state() -> (bool, bool) {
+    if std::env::var_os("HYPRLAND_INSTANCE_SIGNATURE").is_some() {
+        if let Some(raw) = run_cmd("hyprctl", &["activewindow", "-j"]) {
+            if let Ok(json) = serde_json::from_str::<serde_json::Value>(&raw) {
+                let class = json.get("class").and_then(|v| v.as_str()).unwrap_or("");
+                if is_kurobar_window_class(class) {
+                    return (false, false);
+                }
+                let fs = json
+                    .get("fullscreen")
+                    .and_then(|v| v.as_i64())
+                    .unwrap_or(0);
+                return (fs >= 2, fs == 1);
+            }
+        }
+    }
+    (false, false)
+}
+
+fn read_window_state() -> (bool, bool) {
+    if std::env::var_os("DISPLAY").is_some() {
+        let state = read_x11_window_state();
+        if state.0 || state.1 {
+            return state;
+        }
+    }
+    if std::env::var_os("WAYLAND_DISPLAY").is_some() {
+        return read_wayland_window_state();
+    }
+    (false, false)
+}
+
 impl PlatformProvider for LinuxProvider {
     fn get_snapshot(&self) -> OsSnapshot {
+        let (fullscreen_active, maximized_active) = read_window_state();
         OsSnapshot {
             media: read_media(),
             volume: read_volume(),
             battery: read_battery(),
             bluetooth: read_bluetooth(),
             caps_lock: read_caps_lock(),
+            fullscreen_active,
+            maximized_active,
         }
     }
 

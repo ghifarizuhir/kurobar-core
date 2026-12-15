@@ -1,7 +1,6 @@
 <script lang="ts">
   import { onDestroy, onMount, tick } from "svelte";
   import {
-    AiUsagePanel,
     CapturePreview,
     DropTarget,
     ExpandedShell,
@@ -9,13 +8,9 @@
     MediaCompact,
     MediaPlayerCard,
     NotchShell,
-    NotesPanel,
     QuickPeek,
-    RemindersPanel,
-    SettingsPanel,
     ShelfPanel,
     TaskBanner,
-    ToolsPanel,
     VoiceStage,
     VolumePeek,
     WidgetsPanel,
@@ -53,6 +48,7 @@
   } from "kurobar-ui";
   import { convertFileSrc } from "@tauri-apps/api/core";
   import { getCurrentWebview } from "@tauri-apps/api/webview";
+  import { getCurrentWindow } from "@tauri-apps/api/window";
   import { openHub } from "./hub/api";
   import type { HubPage } from "./hub/types";
 
@@ -62,7 +58,13 @@
     battery: BatterySnapshot;
     bluetooth: BluetoothDevice[];
     caps_lock: boolean;
+    fullscreen_active?: boolean;
+    maximized_active?: boolean;
   }
+
+  type AppSettingsPayload = AppSettingsView & {
+    minimize_fullscreen?: boolean;
+  };
 
   type OsPeekPayload =
     | { kind: "volume"; percent: number; muted: boolean }
@@ -92,6 +94,8 @@
   let theme = $state<"classic" | "instrument">("classic");
   let aiQuotaAlerts = $state(true);
   let hasOpenrouterKey = $state<boolean | null>(null);
+  let minimizeFullscreen = $state(false);
+  let overlayHidden = false;
 
   const WIDGET_ORDER: WidgetId[] = [
     "prayer",
@@ -290,7 +294,7 @@
   });
 
   let activeWash = $derived(
-    os.media.has_media && notchState === "expanded" && activeTool === "media"
+    notchState === "expanded" && activeTool === "media" && os.media.has_media
       ? mediaWash
       : ""
   );
@@ -323,15 +327,14 @@
   let unlistenWidgetsConfig: (() => void) | null = null;
   let unlistenWidgets: (() => void) | null = null;
   let unlistenWidgetsGlance: (() => void) | null = null;
+  let unlistenSettings: (() => void) | null = null;
   let destroyed = false;
 
   function handleShellStateChange(next: NotchState) {
-    if (notchState === "shelf" && next !== "shelf") {
+    if (notchState === "expanded" && activeTool === "shelf" && next !== "expanded") {
       shelfError = "";
-      releaseUtilityFocus();
-      notchState = restingState();
-      showNextDue();
-      return;
+      clearShelfStatusMessage();
+      clearShelfEmptyTimer();
     }
     if (next === "expanded") {
       if (collapseTimer) {
@@ -367,8 +370,25 @@
   }
 
   function restingState(): NotchState {
-    if (miniMode) return "mini";
+    if (miniMode || (minimizeFullscreen && os.maximized_active)) return "mini";
     return os.media.has_media && os.media.playing ? "media" : "idle";
+  }
+
+  function syncFullscreenVisibility(fullscreen: boolean) {
+    if (typeof window === "undefined" || !("__TAURI_INTERNALS__" in window)) return;
+    if (fullscreen && !overlayHidden && notchState !== "capture") {
+      overlayHidden = true;
+      void getCurrentWindow()
+        .hide()
+        .catch(() => {
+          overlayHidden = false;
+        });
+    } else if (!fullscreen && overlayHidden) {
+      overlayHidden = false;
+      void getCurrentWindow()
+        .show()
+        .catch(() => {});
+    }
   }
 
   function updateClock() {
@@ -632,40 +652,8 @@
     }
   }
 
-  function askAgent() {
-    inputFocused = false;
-    if (hasOpenrouterKey !== true) {
-      void openVoiceSettings();
-      return;
-    }
-    activeTool = "home";
-    autoListenNonce += 1;
-  }
-
-  async function openVoiceSettings() {
-    inputFocused = false;
-    activeTool = "settings";
-    if (notchState !== "expanded") notchState = "expanded";
-    try {
-      await safeInvoke("set_notch_focusable", { focusable: true });
-    } catch {
-      // The window can still be focused by the hotkey path.
-    }
-    await tick();
-    document.querySelector<HTMLInputElement>(".settings-panel .key-input")?.focus();
-  }
-
-  async function openTextNotes() {
-    inputFocused = false;
-    activeTool = "notes";
-    if (notchState !== "expanded") notchState = "expanded";
-    try {
-      await safeInvoke("set_notch_focusable", { focusable: true });
-    } catch {
-      // The window can still be focused by the hotkey path.
-    }
-    await tick();
-    document.querySelector<HTMLInputElement>(".notes-panel .composer-input")?.focus();
+  function openVoiceSettings() {
+    handleOpenHub("settings");
   }
 
   function handleOpenHub(page?: HubPage) {
@@ -791,10 +779,12 @@
 
   function scheduleShelfEmptyClose() {
     clearShelfEmptyTimer();
-    if (notchState !== "shelf" || shelfItems.length > 0 || exportingUuid) return;
+    if (notchState !== "expanded" || activeTool !== "shelf" || shelfItems.length > 0 || exportingUuid) {
+      return;
+    }
     shelfEmptyTimer = setTimeout(() => {
       shelfEmptyTimer = null;
-      if (notchState === "shelf" && shelfItems.length === 0 && !exportingUuid) {
+      if (notchState === "expanded" && activeTool === "shelf" && shelfItems.length === 0 && !exportingUuid) {
         closeShelf();
       }
     }, 2000);
@@ -815,7 +805,7 @@
   }
 
   async function handleExportShelf(uuid: string) {
-    if (exportingUuid || notchState !== "shelf") return;
+    if (exportingUuid || notchState !== "expanded" || activeTool !== "shelf") return;
     shelfError = "";
     clearShelfStatusMessage();
     exportingUuid = uuid;
@@ -835,10 +825,8 @@
       await fetchShelf().catch(() => {});
     } finally {
       exportingUuid = null;
-      if (notchState === "shelf") {
-        void safeInvoke("set_notch_focusable", { focusable: true });
+      if (notchState === "expanded" && activeTool === "shelf") {
         await tick();
-        document.querySelector<HTMLElement>(".shelf-panel .icon-btn")?.focus();
         scheduleShelfEmptyClose();
       }
     }
@@ -1057,12 +1045,10 @@
     dropValidation = null;
     dropError = "";
     captureMode = null;
-    notchState = "shelf";
+    activeTool = "shelf";
+    notchState = "expanded";
     shelfError = "";
     clearShelfStatusMessage();
-    void safeInvoke("set_notch_focusable", { focusable: true });
-    await tick();
-    document.querySelector<HTMLElement>(".shelf-panel .icon-btn")?.focus();
   }
 
   async function handleOpenShelf() {
@@ -1072,10 +1058,8 @@
     await fetchShelf().catch(() => {
       shelfError = "Couldn't load the shelf.";
     });
-    notchState = "shelf";
-    void safeInvoke("set_notch_focusable", { focusable: true });
-    await tick();
-    document.querySelector<HTMLElement>(".shelf-panel .icon-btn")?.focus();
+    activeTool = "shelf";
+    notchState = "expanded";
     scheduleShelfEmptyClose();
   }
 
@@ -1084,7 +1068,6 @@
     shelfError = "";
     clearShelfStatusMessage();
     clearShelfEmptyTimer();
-    releaseUtilityFocus();
     notchState = restingState();
     showNextDue();
   }
@@ -1129,18 +1112,13 @@
       }
       return;
     }
-    if (notchState === "shelf") {
-      if (exportingUuid) return;
-      event.preventDefault();
-      closeShelf();
-      return;
-    }
     if (notchState === "task") {
       event.preventDefault();
       exitKeyboardMode();
       return;
     }
     if (notchState !== "expanded") return;
+    if (activeTool === "shelf" && exportingUuid) return;
     event.preventDefault();
     exitKeyboardMode();
     notchState = restingState();
@@ -1148,11 +1126,6 @@
   }
 
   function handleWindowBlur() {
-    if (notchState === "shelf") {
-      if (exportingUuid) return;
-      closeShelf();
-      return;
-    }
     if (!keyboardMode || hotkeyOpening) return;
     if (blurTimer) clearTimeout(blurTimer);
     blurTimer = setTimeout(() => {
@@ -1164,8 +1137,6 @@
       if (notchState === "expanded") {
         notchState = restingState();
         showNextDue();
-      } else if (notchState === "shelf") {
-        closeShelf();
       }
     }, 80);
   }
@@ -1186,12 +1157,17 @@
       }
       const usage = await safeInvoke<AiToolQuota[]>("get_ai_usage");
       if (usage) aiTools = usage;
-      const cfg = await safeInvoke<AppSettingsView>("get_settings");
+      const cfg = await safeInvoke<AppSettingsPayload>("get_settings");
       if (cfg) {
         applyTheme(cfg.theme);
         aiQuotaAlerts = cfg.ai_quota_alerts;
         hasOpenrouterKey = cfg.has_openrouter_key;
+        minimizeFullscreen = Boolean(cfg.minimize_fullscreen);
       }
+      if (notchState === "idle" || notchState === "media" || notchState === "mini") {
+        notchState = restingState();
+      }
+      syncFullscreenVisibility(Boolean(os.fullscreen_active));
     } catch {
       // Ignore; listeners still need to register below.
       if (hasOpenrouterKey === null) hasOpenrouterKey = false;
@@ -1242,9 +1218,17 @@
     });
     unlistenOs = await safeListen<OsSnapshot>("os-snapshot", (snap) => {
       os = snap;
-      if (notchState === "idle" && snap.media.has_media && snap.media.playing && !miniMode) {
-        notchState = "media";
-      } else if (notchState === "media" && (!snap.media.has_media || !snap.media.playing)) {
+      if (notchState === "mini" || notchState === "idle" || notchState === "media") {
+        notchState = restingState();
+      }
+      syncFullscreenVisibility(Boolean(snap.fullscreen_active));
+    });
+    unlistenSettings = await safeListen<AppSettingsPayload>("settings-changed", (cfg) => {
+      applyTheme(cfg.theme);
+      aiQuotaAlerts = cfg.ai_quota_alerts;
+      hasOpenrouterKey = cfg.has_openrouter_key;
+      minimizeFullscreen = Boolean(cfg.minimize_fullscreen);
+      if (notchState === "mini" || notchState === "idle" || notchState === "media") {
         notchState = restingState();
       }
     });
@@ -1339,6 +1323,7 @@
     unlistenWidgetsConfig?.();
     unlistenWidgets?.();
     unlistenWidgetsGlance?.();
+    unlistenSettings?.();
     window.removeEventListener("keydown", handleGlobalKey);
     window.removeEventListener("blur", handleWindowBlur);
   });
@@ -1433,18 +1418,12 @@
         onUndo={handleUndoDiscard}
       />
     {:else if notchState === "capture" && captureMode === "drop"}
-      <DropTarget fileCount={dragPaths.length} validation={dropValidation} error={dropError} />
-    {:else if notchState === "shelf"}
-      <ShelfPanel
-        items={shelfItems}
-        stats={shelfStats}
-        error={shelfError}
-        status={shelfStatus}
-        exportingUuid={exportingUuid}
-        onExport={handleExportShelf}
-        onRemove={handleRemoveShelf}
-        onClear={handleClearShelf}
-        onClose={closeShelf}
+      <DropTarget
+        fileCount={dragPaths.length}
+        validation={dropValidation}
+        error={dropError}
+        shelfCount={shelfStats.count}
+        maxItems={shelfStats.max_items}
       />
     {:else if notchState === "expanded"}
       <ExpandedShell
@@ -1456,7 +1435,17 @@
           activeTool = t;
           inputFocused = false;
           sliderDragging = false;
+          if (t === "shelf") {
+            shelfError = "";
+            clearShelfStatusMessage();
+            clearShelfEmptyTimer();
+            void fetchShelf().catch(() => {
+              shelfError = "Couldn't load the shelf.";
+            });
+          }
         }}
+        onOpenHub={() => handleOpenHub()}
+        shelfCount={shelfStats.count}
         battery={os.battery}
         bluetooth={os.bluetooth}
         volume={os.volume}
@@ -1466,34 +1455,7 @@
         collapsing={isCollapsing}
       >
         {#key activeTool}
-          {#if activeTool === "notes"}
-            <NotesPanel
-              onFocusChange={(f) => (inputFocused = f)}
-              onAskAgent={askAgent}
-              voiceAvailable={hasOpenrouterKey === true}
-            />
-          {:else if activeTool === "reminders"}
-            <RemindersPanel
-              {reminders}
-              onRemindersChange={(list) => (reminders = list)}
-              onAskAgent={askAgent}
-              voiceAvailable={hasOpenrouterKey === true}
-              onFocusChange={(f) => (inputFocused = f)}
-            />
-          {:else if activeTool === "ai"}
-            <AiUsagePanel tools={aiTools} />
-          {:else if activeTool === "settings"}
-            <SettingsPanel
-              {theme}
-              {aiQuotaAlerts}
-              {miniMode}
-              onThemeChange={applyTheme}
-              onAlertsChange={(enabled) => (aiQuotaAlerts = enabled)}
-              onKeyChange={(hasKey) => (hasOpenrouterKey = hasKey)}
-              onToggleMini={toggleMiniMode}
-              onFocusChange={(f) => (inputFocused = f)}
-            />
-          {:else if activeTool === "media"}
+          {#if activeTool === "media"}
             <MediaPlayerCard
               media={os.media}
               onAction={handleMediaAction}
@@ -1501,10 +1463,16 @@
             />
           {:else if activeTool === "widgets"}
             <WidgetsPanel cards={widgetCards} onManage={() => handleOpenHub("settings")} />
-          {:else if activeTool === "more"}
-            <ToolsPanel
-              onSelectTool={(tool) => (activeTool = tool)}
-              onOpenHub={handleOpenHub}
+          {:else if activeTool === "shelf"}
+            <ShelfPanel
+              items={shelfItems}
+              stats={shelfStats}
+              error={shelfError}
+              status={shelfStatus}
+              {exportingUuid}
+              onExport={handleExportShelf}
+              onRemove={handleRemoveShelf}
+              onClear={handleClearShelf}
             />
           {:else}
             <VoiceStage
@@ -1512,7 +1480,7 @@
               {autoListenNonce}
               {hasOpenrouterKey}
               onAddKey={openVoiceSettings}
-              onTypeInstead={openTextNotes}
+              onTypeInstead={() => handleOpenHub("notes")}
               onAutoListenConsumed={() => (autoListenNonce = 0)}
               onDataMutated={async () => {
                 const list = await safeInvoke<ReminderItem[]>("list_reminders");

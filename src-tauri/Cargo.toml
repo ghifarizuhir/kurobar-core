@@ -1,6 +1,6 @@
 [package]
 name = "kurobar"
-version = "0.1.2"
+version = "0.1.3"
 default-run = "kurobar"
 description = "Lightweight desktop overlay with 2.5D Voice AI Companion for Windows and Linux"
 authors = ["kurobar"]
@@ -57,4 +57,5 @@ windows = { version = "0.58", features = [
     "Win32_System_Com",
     "Win32_System_Power",
     "Win32_UI_Input_KeyboardAndMouse",
+    "Win32_UI_WindowsAndMessaging",
 ] }

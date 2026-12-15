@@ -1,0 +1,131 @@
+{
+  "version": 1,
+  "links": [
+    {
+      "component": "MiniSlider",
+      "language": "raw",
+      "importPath": "",
+      "notes": "import { MiniSlider } from \"kurobar-ui\";",
+      "name": "MiniSlider",
+      "template": "<MiniSlider value={value} />",
+      "source": "node_modules/kurobar-ui/src/components/MiniSlider.svelte"
+    },
+    {
+      "component": "BatteryGlyph",
+      "language": "raw",
+      "importPath": "",
+      "notes": "import { MiniSlider } from \"kurobar-ui\";",
+      "name": "BatteryGlyph",
+      "template": "<BatteryGlyph />",
+      "source": "node_modules/kurobar-ui/src/components/BatteryGlyph.svelte"
+    },
+    {
+      "component": "EqualizerBars",
+      "language": "raw",
+      "importPath": "",
+      "notes": "import { MiniSlider } from \"kurobar-ui\";",
+      "name": "EqualizerBars",
+      "template": "<EqualizerBars />",
+      "source": "node_modules/kurobar-ui/src/components/EqualizerBars.svelte"
+    },
+    {
+      "component": "ShelfBadge",
+      "language": "raw",
+      "importPath": "",
+      "notes": "import { MiniSlider } from \"kurobar-ui\";",
+      "name": "ShelfBadge",
+      "template": "<ShelfBadge />",
+      "source": "node_modules/kurobar-ui/src/components/ShelfBadge.svelte"
+    },
+    {
+      "component": "UsageRing",
+      "language": "raw",
+      "importPath": "",
+      "notes": "import { MiniSlider } from \"kurobar-ui\";",
+      "name": "UsageRing",
+      "template": "<UsageRing />",
+      "source": "node_modules/kurobar-ui/src/components/UsageRing.svelte"
+    },
+    {
+      "component": "VectorBot",
+      "language": "raw",
+      "importPath": "",
+      "notes": "import { MiniSlider } from \"kurobar-ui\";",
+      "name": "VectorBot",
+      "template": "<VectorBot botState=\"idle\" />",
+      "source": "node_modules/kurobar-ui/src/components/VectorBot.svelte"
+    },
+    {
+      "component": "NotchShell",
+      "language": "raw",
+      "importPath": "",
+      "notes": "import { MiniSlider } from \"kurobar-ui\";",
+      "name": "NotchShell",
+      "template": "<NotchShell notchState=\"idle\" />",
+      "source": "node_modules/kurobar-ui/src/components/NotchShell.svelte"
+    },
+    {
+      "component": "ExpandedHeader",
+      "language": "raw",
+      "importPath": "",
+      "notes": "import { MiniSlider } from \"kurobar-ui\";",
+      "name": "ExpandedHeader",
+      "template": "<ExpandedHeader />",
+      "source": "node_modules/kurobar-ui/src/components/ExpandedHeader.svelte"
+    },
+    {
+      "component": "StatusFooter",
+      "language": "raw",
+      "importPath": "",
+      "notes": "import { MiniSlider } from \"kurobar-ui\";",
+      "name": "StatusFooter",
+      "template": "<StatusFooter />",
+      "source": "node_modules/kurobar-ui/src/components/StatusFooter.svelte"
+    },
+    {
+      "component": "Hub/Button",
+      "language": "raw",
+      "importPath": "",
+      "notes": "import { Button } from \"$lib/components/ui/button\";",
+      "name": "Button",
+      "template": "<Button variant=\"default\">Label</Button>",
+      "source": "src/lib/components/ui/button/button.svelte"
+    },
+    {
+      "component": "Hub/Badge",
+      "language": "raw",
+      "importPath": "",
+      "notes": "import { Badge } from \"$lib/components/ui/badge\";",
+      "name": "Badge",
+      "template": "<Badge variant=\"outline\">Label</Badge>",
+      "source": "src/lib/components/ui/badge/badge.svelte"
+    },
+    {
+      "component": "Hub/Switch",
+      "language": "raw",
+      "importPath": "",
+      "notes": "import { Switch } from \"$lib/components/ui/switch\";",
+      "name": "Switch",
+      "template": "<Switch />",
+      "source": "src/lib/components/ui/switch/switch.svelte"
+    },
+    {
+      "component": "Hub/Card",
+      "language": "raw",
+      "importPath": "",
+      "notes": "import * as Card from \"$lib/components/ui/card\";",
+      "name": "Card",
+      "template": "<Card.Root />",
+      "source": "src/lib/components/ui/card/card.svelte"
+    },
+    {
+      "component": "Hub/Input",
+      "language": "raw",
+      "importPath": "",
+      "notes": "import { Input } from \"$lib/components/ui/input\";",
+      "name": "Input",
+      "template": "<Input placeholder=\"Search…\" />",
+      "source": "src/lib/components/ui/input/input.svelte"
+    }
+  ]
+}

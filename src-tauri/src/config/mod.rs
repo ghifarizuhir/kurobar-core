@@ -2,12 +2,13 @@ use crate::widgets::WidgetsConfig;
 use serde::{Deserialize, Serialize};
 use std::fs;
 use std::path::{Path, PathBuf};
-use tauri::Manager;
+use tauri::{Emitter, Manager};
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 pub struct StoredConfig {
     pub theme: Option<String>,
     pub autostart: Option<bool>,
+    pub minimize_fullscreen: Option<bool>,
     pub ai_quota_alerts: Option<bool>,
     pub openrouter_api_key: Option<String>,
     #[serde(default)]
@@ -18,6 +19,7 @@ pub struct StoredConfig {
 pub struct AppSettingsView {
     pub theme: String,
     pub autostart: bool,
+    pub minimize_fullscreen: bool,
     pub ai_quota_alerts: bool,
     pub has_openrouter_key: bool,
     pub openrouter_key_masked: Option<String>,
@@ -90,6 +92,7 @@ pub fn to_settings_view(cfg: &StoredConfig) -> AppSettingsView {
             .filter(|t| t == "classic" || t == "instrument")
             .unwrap_or_else(|| "classic".to_string()),
         autostart: cfg.autostart.unwrap_or(false),
+        minimize_fullscreen: cfg.minimize_fullscreen.unwrap_or(false),
         ai_quota_alerts: cfg.ai_quota_alerts.unwrap_or(true),
         has_openrouter_key: active_key.is_some(),
         openrouter_key_masked: active_key.as_deref().map(mask_secret),
@@ -100,6 +103,7 @@ pub fn save_stored_config(
     config_dir: &Path,
     theme: String,
     autostart: bool,
+    minimize_fullscreen: bool,
     ai_quota_alerts: bool,
     new_api_key: Option<String>,
 ) -> Result<AppSettingsView, String> {
@@ -111,6 +115,7 @@ pub fn save_stored_config(
         "classic".to_string()
     });
     cfg.autostart = Some(autostart);
+    cfg.minimize_fullscreen = Some(minimize_fullscreen);
     cfg.ai_quota_alerts = Some(ai_quota_alerts);
 
     if let Some(key) = new_api_key {
@@ -159,22 +164,26 @@ pub fn get_settings(state: tauri::State<ConfigState>) -> AppSettingsView {
     to_settings_view(&cfg)
 }
 
-#[tauri::command]
+#[tauri::command(rename_all = "snake_case")]
 pub fn save_settings(
     app: tauri::AppHandle,
     theme: String,
     autostart: bool,
+    minimize_fullscreen: Option<bool>,
     ai_quota_alerts: Option<bool>,
     openrouter_api_key: Option<String>,
 ) -> Result<AppSettingsView, String> {
     let state = app.state::<ConfigState>();
-    save_stored_config(
+    let view = save_stored_config(
         &state.config_dir,
         theme,
         autostart,
+        minimize_fullscreen.unwrap_or(false),
         ai_quota_alerts.unwrap_or(true),
         openrouter_api_key,
-    )
+    )?;
+    let _ = app.emit("settings-changed", &view);
+    Ok(view)
 }
 
 #[cfg(test)]
@@ -190,6 +199,7 @@ mod tests {
             &dir,
             "instrument".to_string(),
             true,
+            true,
             false,
             Some("sk-or-v1-secret1234".to_string()),
         )
@@ -197,6 +207,7 @@ mod tests {
 
         assert_eq!(view.theme, "instrument");
         assert!(view.autostart);
+        assert!(view.minimize_fullscreen);
         assert!(!view.ai_quota_alerts);
         assert!(view.has_openrouter_key);
         let masked = view.openrouter_key_masked.unwrap();
@@ -267,7 +278,7 @@ mod tests {
         });
         persist_widgets_config(&dir, &widgets).unwrap();
 
-        save_stored_config(&dir, "classic".to_string(), false, true, None).unwrap();
+        save_stored_config(&dir, "classic".to_string(), false, false, true, None).unwrap();
         assert_eq!(load_widgets_config(&dir), widgets);
 
         #[cfg(unix)]
@@ -288,6 +299,7 @@ mod tests {
         save_stored_config(
             &dir,
             "instrument".to_string(),
+            false,
             false,
             true,
             Some("sk-or-v1-secret9999".to_string()),

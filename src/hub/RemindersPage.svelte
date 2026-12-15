@@ -165,14 +165,14 @@
           {#if reminder.status === "due"}
             <Badge
               variant="outline"
-              class="border-warning/30 bg-warning/15 px-2 text-[10px] font-semibold tracking-wide text-warning"
+              class="border-warning/30 bg-warning/15 px-2 text-[11px] font-semibold tracking-wide text-warning"
             >
               Due
             </Badge>
           {:else}
             <Badge
               variant="outline"
-              class="border-border bg-secondary px-2 text-[10px] font-semibold tracking-wide text-muted-foreground"
+              class="border-border bg-secondary px-2 text-[11px] font-semibold tracking-wide text-muted-foreground"
             >
               Scheduled
             </Badge>

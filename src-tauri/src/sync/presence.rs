@@ -427,6 +427,8 @@ mod tests {
             battery: BatterySnapshot::default(),
             bluetooth: Vec::<BluetoothDevice>::new(),
             caps_lock: false,
+            fullscreen_active: false,
+            maximized_active: false,
         };
         let presence = presence_from_snapshot(&snapshot);
         assert!(presence.media.has_media);

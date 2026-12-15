@@ -28,6 +28,7 @@ export interface HubReminderItem {
 export interface HubSettingsView {
   theme: string;
   autostart: boolean;
+  minimize_fullscreen: boolean;
   ai_quota_alerts: boolean;
   has_openrouter_key: boolean;
   openrouter_key_masked: string | null;

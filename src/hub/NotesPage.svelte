@@ -184,7 +184,7 @@
               onclick={() => select(note)}
             >
               <div class="truncate text-xs font-semibold">{firstLine(note.content)}</div>
-              <div class="mt-0.5 text-[10px] text-muted-foreground">
+              <div class="mt-0.5 text-[11px] text-muted-foreground">
                 {formatRelTime(note.updated_at)}
               </div>
             </button>
@@ -201,7 +201,7 @@
           </span>
           <Badge
             variant="outline"
-            class="border-border bg-secondary px-2 text-[10px] font-semibold tracking-wide text-muted-foreground"
+            class="border-border bg-secondary px-2 text-[11px] font-semibold tracking-wide text-muted-foreground"
           >
             Draft
           </Badge>

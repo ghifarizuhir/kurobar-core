@@ -68,6 +68,10 @@ pub struct OsSnapshot {
     pub battery: BatterySnapshot,
     pub bluetooth: Vec<BluetoothDevice>,
     pub caps_lock: bool,
+    #[serde(default)]
+    pub fullscreen_active: bool,
+    #[serde(default)]
+    pub maximized_active: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
