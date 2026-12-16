@@ -75,6 +75,75 @@
 
   let notchState = $state<NotchState>("idle");
   let activeTool = $state<ActiveTool>("home");
+  let slideDir = $state<-1 | 0 | 1>(0);
+  const TOOL_ORDER: Record<ActiveTool, number> = {
+    home: 0,
+    media: 1,
+    pomodoro: 2,
+    shelf: 3
+  };
+
+  function setActiveTool(next: ActiveTool, animate = true) {
+    if (!animate || notchState !== "expanded" || next === activeTool) {
+      slideDir = 0;
+    } else {
+      slideDir = TOOL_ORDER[next] > TOOL_ORDER[activeTool] ? 1 : -1;
+    }
+    activeTool = next;
+  }
+
+  function quartOut(t: number): number {
+    return 1 - Math.pow(1 - t, 4);
+  }
+
+  function prefersReducedMotion(): boolean {
+    return (
+      typeof window !== "undefined" &&
+      window.matchMedia("(prefers-reduced-motion: reduce)").matches
+    );
+  }
+
+  function slideToolIn(_node: Element, params: { dir: -1 | 0 | 1 }) {
+    if (params.dir === 0) return { duration: 0 };
+    if (prefersReducedMotion()) {
+      return {
+        duration: 120,
+        css: (t: number) => `opacity: ${t};`
+      };
+    }
+    const dir = params.dir;
+    return {
+      duration: 240,
+      easing: quartOut,
+      css: (t: number) => {
+        const x = dir * (1 - t) * 100;
+        const scale = 0.97 + 0.03 * t;
+        const opacity = 0.2 + 0.8 * t;
+        return `transform: translate3d(${x}%, 0, 0) scale(${scale}); opacity: ${opacity};`;
+      }
+    };
+  }
+
+  function slideToolOut(_node: Element, params: { dir: -1 | 0 | 1 }) {
+    if (params.dir === 0) return { duration: 0 };
+    if (prefersReducedMotion()) {
+      return {
+        duration: 120,
+        css: (t: number) => `opacity: ${t};`
+      };
+    }
+    const dir = params.dir;
+    return {
+      duration: 240,
+      easing: quartOut,
+      css: (t: number, u: number) => {
+        const x = -dir * u * 45;
+        const scale = 1 - 0.04 * u;
+        const opacity = Math.max(0, 1 - u * 1.35);
+        return `transform: translate3d(${x}%, 0, 0) scale(${scale}); opacity: ${opacity};`;
+      }
+    };
+  }
   let autoListenNonce = $state(0);
   let inputFocused = $state(false);
   let keyboardMode = $state(false);
@@ -322,7 +391,7 @@
         bannerError = "";
       }
       if (notchState === "media") {
-        activeTool = "media";
+        setActiveTool("media", false);
       }
       notchState = "expanded";
       return;
@@ -607,7 +676,7 @@
 
   function handleOpenHub(page?: HubPage) {
     void openHub(page);
-    activeTool = "home";
+    setActiveTool("home", false);
     inputFocused = false;
     sliderDragging = false;
     notchState = restingState();
@@ -994,7 +1063,7 @@
     dropValidation = null;
     dropError = "";
     captureMode = null;
-    activeTool = "shelf";
+    setActiveTool("shelf", false);
     notchState = "expanded";
     shelfError = "";
     clearShelfStatusMessage();
@@ -1007,7 +1076,7 @@
     await fetchShelf().catch(() => {
       shelfError = "Couldn't load the shelf.";
     });
-    activeTool = "shelf";
+    setActiveTool("shelf", false);
     notchState = "expanded";
     scheduleShelfEmptyClose();
   }
@@ -1362,7 +1431,7 @@
         {activeTool}
         {keyboardMode}
         onSelectTool={(t) => {
-          activeTool = t;
+          setActiveTool(t, true);
           inputFocused = false;
           sliderDragging = false;
           if (t === "shelf") {
@@ -1384,44 +1453,52 @@
         onDraggingChange={(d) => (sliderDragging = d)}
         collapsing={isCollapsing}
       >
-        {#key activeTool}
-          {#if activeTool === "media"}
-            <MediaPlayerCard
-              media={os.media}
-              onAction={handleMediaAction}
-              onDraggingChange={(d) => (sliderDragging = d)}
-            />
-          {:else if activeTool === "pomodoro"}
-            <PomodoroPanel
-              {pomodoro}
-              onAction={handlePomodoroAction}
-            />
-          {:else if activeTool === "shelf"}
-            <ShelfPanel
-              items={shelfItems}
-              stats={shelfStats}
-              error={shelfError}
-              status={shelfStatus}
-              {exportingUuid}
-              onExport={handleExportShelf}
-              onRemove={handleRemoveShelf}
-              onClear={handleClearShelf}
-            />
-          {:else}
-            <VoiceStage
-              active={notchState === "expanded" && activeTool === "home"}
-              {autoListenNonce}
-              {hasOpenrouterKey}
-              onAddKey={openVoiceSettings}
-              onTypeInstead={() => handleOpenHub("notes")}
-              onAutoListenConsumed={() => (autoListenNonce = 0)}
-              onDataMutated={async () => {
-                const list = await safeInvoke<ReminderItem[]>("list_reminders");
-                if (list) reminders = list;
-              }}
-            />
-          {/if}
-        {/key}
+        <div class="tool-stage">
+          {#key activeTool}
+            <div
+              class="tool-slide"
+              in:slideToolIn={{ dir: slideDir }}
+              out:slideToolOut={{ dir: slideDir }}
+            >
+              {#if activeTool === "media"}
+                <MediaPlayerCard
+                  media={os.media}
+                  onAction={handleMediaAction}
+                  onDraggingChange={(d) => (sliderDragging = d)}
+                />
+              {:else if activeTool === "pomodoro"}
+                <PomodoroPanel
+                  {pomodoro}
+                  onAction={handlePomodoroAction}
+                />
+              {:else if activeTool === "shelf"}
+                <ShelfPanel
+                  items={shelfItems}
+                  stats={shelfStats}
+                  error={shelfError}
+                  status={shelfStatus}
+                  {exportingUuid}
+                  onExport={handleExportShelf}
+                  onRemove={handleRemoveShelf}
+                  onClear={handleClearShelf}
+                />
+              {:else}
+                <VoiceStage
+                  active={notchState === "expanded" && activeTool === "home"}
+                  {autoListenNonce}
+                  {hasOpenrouterKey}
+                  onAddKey={openVoiceSettings}
+                  onTypeInstead={() => handleOpenHub("notes")}
+                  onAutoListenConsumed={() => (autoListenNonce = 0)}
+                  onDataMutated={async () => {
+                    const list = await safeInvoke<ReminderItem[]>("list_reminders");
+                    if (list) reminders = list;
+                  }}
+                />
+              {/if}
+            </div>
+          {/key}
+        </div>
       </ExpandedShell>
     {/if}
   </NotchShell>
@@ -1433,6 +1510,24 @@
     display: flex;
     justify-content: center;
     align-items: flex-start;
+  }
+
+  .tool-stage {
+    position: relative;
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    contain: layout paint;
+  }
+
+  .tool-slide {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    display: flex;
+    align-items: center;
+    will-change: transform, opacity;
   }
 
 
