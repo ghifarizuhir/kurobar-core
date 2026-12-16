@@ -25,7 +25,7 @@ pub fn bgrx_to_rgba(bytes: &[u8], width: u32, height: u32) -> Result<Vec<u8>, St
         ));
     }
     let mut rgba = Vec::with_capacity(expected);
-    for pixel in bytes.chunks_exact(4) {
+    for pixel in bytes.as_chunks::<4>().0 {
         rgba.extend_from_slice(&[pixel[2], pixel[1], pixel[0], 255]);
     }
     Ok(rgba)
