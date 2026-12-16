@@ -1,17 +1,22 @@
 pub mod clock;
+pub mod football;
 pub mod glance;
-pub mod hijri;
+pub mod pomodoro;
 pub mod prayer;
+pub mod stocks;
 pub mod system;
 pub mod weather;
 
 use chrono::{DateTime, Utc};
+use football::{FootballCache, FootballMatchView};
 use glance::{GlanceState, WidgetGlanceEvent};
+use pomodoro::{PomodoroAction, PomodoroEngine, PomodoroPhase, PomodoroSnapshot};
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Mutex;
 use std::time::Duration as StdDuration;
+use stocks::{StockQuoteView, StocksCache};
 use system::{SystemMonitor, SystemSample};
 use tauri::{AppHandle, Emitter, Manager};
 use weather::WeatherCache;
@@ -21,7 +26,9 @@ use weather::WeatherCache;
 pub enum WidgetId {
     Prayer,
     Weather,
-    Hijri,
+    Football,
+    Stocks,
+    Pomodoro,
     AiUsage,
     WorldClock,
     System,
@@ -42,7 +49,9 @@ pub enum PrayerMethod {
 pub struct EnabledWidgets {
     pub prayer: bool,
     pub weather: bool,
-    pub hijri: bool,
+    pub football: bool,
+    pub stocks: bool,
+    pub pomodoro: bool,
     pub ai_usage: bool,
     pub world_clock: bool,
     pub system: bool,
@@ -53,7 +62,9 @@ impl Default for EnabledWidgets {
         Self {
             prayer: false,
             weather: true,
-            hijri: false,
+            football: false,
+            stocks: false,
+            pomodoro: true,
             ai_usage: true,
             world_clock: false,
             system: false,
@@ -174,6 +185,13 @@ pub struct WidgetsConfig {
     pub weather_glances: bool,
     pub quiet_hours: QuietHours,
     pub world_clocks: Vec<WorldClockEntry>,
+    pub football_leagues: Vec<String>,
+    pub stock_symbols: Vec<String>,
+    pub pomodoro_focus_mins: u32,
+    pub pomodoro_short_break_mins: u32,
+    pub pomodoro_long_break_mins: u32,
+    pub pomodoro_sessions_before_long: u32,
+    pub pomodoro_task_label: String,
 }
 
 impl Default for WidgetsConfig {
@@ -186,6 +204,21 @@ impl Default for WidgetsConfig {
             weather_glances: true,
             quiet_hours: QuietHours::default(),
             world_clocks: Vec::new(),
+            football_leagues: vec![
+                "eng.1".to_string(),
+                "esp.1".to_string(),
+                "uefa.champions".to_string(),
+            ],
+            stock_symbols: vec![
+                "NVDA".to_string(),
+                "AAPL".to_string(),
+                "TSLA".to_string(),
+            ],
+            pomodoro_focus_mins: pomodoro::DEFAULT_FOCUS_MINS,
+            pomodoro_short_break_mins: pomodoro::DEFAULT_SHORT_BREAK_MINS,
+            pomodoro_long_break_mins: pomodoro::DEFAULT_LONG_BREAK_MINS,
+            pomodoro_sessions_before_long: pomodoro::DEFAULT_SESSIONS_BEFORE_LONG,
+            pomodoro_task_label: pomodoro::DEFAULT_TASK_LABEL.to_string(),
         }
     }
 }
@@ -226,12 +259,19 @@ pub enum WidgetSnapshot {
         updated_at: Option<u64>,
         error: Option<String>,
     },
-    Hijri {
-        weekday: String,
-        day: u32,
-        month: String,
-        year: u32,
+    Football {
+        available: bool,
+        stale: bool,
+        matches: Vec<FootballMatchView>,
+        error: Option<String>,
     },
+    Stocks {
+        available: bool,
+        stale: bool,
+        quotes: Vec<StockQuoteView>,
+        error: Option<String>,
+    },
+    Pomodoro(PomodoroSnapshot),
     WorldClock {
         clocks: Vec<WorldClockView>,
     },
@@ -271,26 +311,47 @@ pub struct WidgetState {
     pub snapshots: Mutex<Vec<WidgetSnapshot>>,
     pub glance: Mutex<GlanceState>,
     pub system: Mutex<SystemMonitor>,
+    pub pomodoro: Mutex<PomodoroEngine>,
     delivery: Mutex<GlanceDelivery>,
     weather_fetching: AtomicBool,
     weather_failed: AtomicBool,
     weather_last_attempt: AtomicU64,
+    football_fetching: AtomicBool,
+    football_failed: AtomicBool,
+    football_last_attempt: AtomicU64,
+    stocks_fetching: AtomicBool,
+    stocks_failed: AtomicBool,
+    stocks_last_attempt: AtomicU64,
 }
 
 impl WidgetState {
     pub fn new(config_dir: PathBuf) -> Self {
         let config = crate::config::load_widgets_config(&config_dir);
         let glance = glance::load_glance_state(&config_dir.join("widgets-state.json"));
+        let pomodoro_engine = PomodoroEngine::new(
+            config.pomodoro_focus_mins,
+            config.pomodoro_short_break_mins,
+            config.pomodoro_long_break_mins,
+            config.pomodoro_sessions_before_long,
+            config.pomodoro_task_label.clone(),
+        );
         Self {
             config_dir,
             config: Mutex::new(config),
             snapshots: Mutex::new(Vec::new()),
             glance: Mutex::new(glance),
             system: Mutex::new(SystemMonitor::new()),
+            pomodoro: Mutex::new(pomodoro_engine),
             delivery: Mutex::new(GlanceDelivery::default()),
             weather_fetching: AtomicBool::new(false),
             weather_failed: AtomicBool::new(false),
             weather_last_attempt: AtomicU64::new(0),
+            football_fetching: AtomicBool::new(false),
+            football_failed: AtomicBool::new(false),
+            football_last_attempt: AtomicU64::new(0),
+            stocks_fetching: AtomicBool::new(false),
+            stocks_failed: AtomicBool::new(false),
+            stocks_last_attempt: AtomicU64::new(0),
         }
     }
 }
@@ -306,6 +367,40 @@ pub fn validate_widgets_config(config: &WidgetsConfig) -> Result<(), String> {
     }
     for entry in &config.world_clocks {
         validate_timezone(&entry.timezone)?;
+    }
+    if config.football_leagues.len() > 3 {
+        return Err("Up to 3 football leagues are allowed".to_string());
+    }
+    for slug in &config.football_leagues {
+        if football::league_code_for(slug).is_none() {
+            return Err(format!("Unsupported football league: {slug}"));
+        }
+    }
+    if config.stock_symbols.len() > 5 {
+        return Err("Up to 5 stock symbols are allowed".to_string());
+    }
+    for symbol in &config.stock_symbols {
+        let trimmed = symbol.trim();
+        if trimmed.is_empty()
+            || trimmed.len() > 12
+            || !trimmed
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '^'))
+        {
+            return Err(format!("Invalid stock symbol: {symbol}"));
+        }
+    }
+    if !(5..=120).contains(&config.pomodoro_focus_mins) {
+        return Err("Pomodoro focus duration must be between 5 and 120 minutes".to_string());
+    }
+    if !(1..=30).contains(&config.pomodoro_short_break_mins) {
+        return Err("Pomodoro short break must be between 1 and 30 minutes".to_string());
+    }
+    if !(5..=60).contains(&config.pomodoro_long_break_mins) {
+        return Err("Pomodoro long break must be between 5 and 60 minutes".to_string());
+    }
+    if !(2..=8).contains(&config.pomodoro_sessions_before_long) {
+        return Err("Pomodoro sessions before long break must be between 2 and 8".to_string());
     }
     if let Some(location) = &config.location {
         if !location.latitude.is_finite() || !(-90.0..=90.0).contains(&location.latitude) {
@@ -372,9 +467,24 @@ pub fn save_widgets_config(
         state.weather_last_attempt.store(0, Ordering::Relaxed);
     }
     state.weather_failed.store(false, Ordering::Relaxed);
+    state.football_last_attempt.store(0, Ordering::Relaxed);
+    state.football_failed.store(false, Ordering::Relaxed);
+    state.stocks_last_attempt.store(0, Ordering::Relaxed);
+    state.stocks_failed.store(false, Ordering::Relaxed);
+    if let Ok(mut pomo) = state.pomodoro.lock() {
+        pomo.apply_config(
+            config.pomodoro_focus_mins,
+            config.pomodoro_short_break_mins,
+            config.pomodoro_long_break_mins,
+            config.pomodoro_sessions_before_long,
+            &config.pomodoro_task_label,
+        );
+    }
 
     recompute_now(&app);
     maybe_fetch_weather(&app);
+    maybe_fetch_football(&app);
+    maybe_fetch_stocks(&app);
     Ok(config)
 }
 
@@ -417,6 +527,25 @@ pub fn get_widgets_snapshot(state: tauri::State<WidgetState>) -> Vec<WidgetSnaps
 }
 
 #[tauri::command]
+pub fn pomodoro_action(
+    app: AppHandle,
+    state: tauri::State<WidgetState>,
+    action: PomodoroAction,
+) -> PomodoroSnapshot {
+    let now = Utc::now();
+    let snapshot = state
+        .pomodoro
+        .lock()
+        .map(|mut engine| {
+            engine.apply_action(action, now);
+            engine.snapshot(now)
+        })
+        .unwrap_or_else(|_| PomodoroEngine::default().snapshot(now));
+    recompute_now(&app);
+    snapshot
+}
+
+#[tauri::command]
 pub async fn search_location(query: String) -> Result<Vec<LocationResult>, String> {
     weather::search_locations(&query).await
 }
@@ -439,6 +568,11 @@ pub fn build_snapshots(
     system: &SystemSample,
     weather: Option<&WeatherCache>,
     weather_stale: bool,
+    football: Option<&FootballCache>,
+    football_stale: bool,
+    stocks: Option<&StocksCache>,
+    stocks_stale: bool,
+    pomodoro: Option<PomodoroSnapshot>,
 ) -> Vec<WidgetSnapshot> {
     let location = config.location.as_ref();
     let tz = effective_tz(location);
@@ -540,16 +674,6 @@ pub fn build_snapshots(
         snapshots.push(snapshot);
     }
 
-    if config.enabled.hijri {
-        let hijri = hijri::to_hijri(local_now.date_naive());
-        snapshots.push(WidgetSnapshot::Hijri {
-            weekday: hijri.weekday,
-            day: hijri.day,
-            month: hijri.month,
-            year: hijri.year,
-        });
-    }
-
     if config.enabled.world_clock {
         let clocks = clock::view_clocks(
             now_utc,
@@ -557,6 +681,56 @@ pub fn build_snapshots(
             &config.world_clocks,
         );
         snapshots.push(WidgetSnapshot::WorldClock { clocks });
+    }
+
+    if config.enabled.football {
+        let snapshot = match football {
+            Some(cache) => WidgetSnapshot::Football {
+                available: true,
+                stale: football_stale,
+                matches: cache.matches.clone(),
+                error: None,
+            },
+            None => WidgetSnapshot::Football {
+                available: false,
+                stale: false,
+                matches: Vec::new(),
+                error: None,
+            },
+        };
+        snapshots.push(snapshot);
+    }
+
+    if config.enabled.stocks {
+        let snapshot = match stocks {
+            Some(cache) => WidgetSnapshot::Stocks {
+                available: true,
+                stale: stocks_stale,
+                quotes: cache.quotes.clone(),
+                error: None,
+            },
+            None => WidgetSnapshot::Stocks {
+                available: false,
+                stale: false,
+                quotes: Vec::new(),
+                error: None,
+            },
+        };
+        snapshots.push(snapshot);
+    }
+
+    if config.enabled.pomodoro {
+        let snap = pomodoro.unwrap_or_else(|| {
+            PomodoroEngine::new(
+                config.pomodoro_focus_mins,
+                config.pomodoro_short_break_mins,
+                config.pomodoro_long_break_mins,
+                config.pomodoro_sessions_before_long,
+                config.pomodoro_task_label.clone(),
+            )
+            .snapshot(now_utc)
+        });
+        snapshots.push(WidgetSnapshot::Pomodoro(snap));
     }
 
     if config.enabled.system {
@@ -573,6 +747,14 @@ pub fn build_snapshots(
 
 fn weather_cache_path(config_dir: &Path) -> PathBuf {
     config_dir.join("widgets-weather-cache.json")
+}
+
+fn football_cache_path(config_dir: &Path) -> PathBuf {
+    config_dir.join("widgets-football-cache.json")
+}
+
+fn stocks_cache_path(config_dir: &Path) -> PathBuf {
+    config_dir.join("widgets-stocks-cache.json")
 }
 
 fn glance_state_path(config_dir: &Path) -> PathBuf {
@@ -615,8 +797,50 @@ fn recompute_now(app: &AppHandle) {
     let weather_stale = cache.as_ref().is_some_and(|cache| {
         weather_failed || weather::is_stale(cache.fetched_at, now_unix)
     });
+    let football_cache = if config.enabled.football {
+        football::load_cache(&football_cache_path(&state.config_dir), &config.football_leagues)
+    } else {
+        None
+    };
+    let football_failed = state.football_failed.load(Ordering::Relaxed);
+    let football_stale = football_cache.as_ref().is_some_and(|c| {
+        football_failed || football::is_stale(c.fetched_at, now_unix)
+    });
+    let stocks_cache = if config.enabled.stocks {
+        stocks::load_cache(&stocks_cache_path(&state.config_dir), &config.stock_symbols)
+    } else {
+        None
+    };
+    let stocks_failed = state.stocks_failed.load(Ordering::Relaxed);
+    let stocks_stale = stocks_cache.as_ref().is_some_and(|c| {
+        stocks_failed || stocks::is_stale(c.fetched_at, now_unix)
+    });
 
-    let snapshots = build_snapshots(&config, now_utc, &system, cache.as_ref(), weather_stale);
+    let (pomodoro_snap, pomodoro_done) = if config.enabled.pomodoro {
+        state
+            .pomodoro
+            .lock()
+            .map(|mut engine| {
+                let done = engine.tick(now_utc);
+                (Some(engine.snapshot(now_utc)), done)
+            })
+            .unwrap_or((None, None))
+    } else {
+        (None, None)
+    };
+
+    let snapshots = build_snapshots(
+        &config,
+        now_utc,
+        &system,
+        cache.as_ref(),
+        weather_stale,
+        football_cache.as_ref(),
+        football_stale,
+        stocks_cache.as_ref(),
+        stocks_stale,
+        pomodoro_snap,
+    );
     let changed = state
         .snapshots
         .lock()
@@ -635,7 +859,7 @@ fn recompute_now(app: &AppHandle) {
 
     let tz = effective_tz(config.location.as_ref());
     let now_local = now_utc.with_timezone(&tz);
-    let events = state
+    let mut events = state
         .glance
         .lock()
         .map(|mut glance_state| {
@@ -656,6 +880,35 @@ fn recompute_now(app: &AppHandle) {
             events
         })
         .unwrap_or_default();
+    if let Some(done) = pomodoro_done {
+        let (title, value, accent) = match done.completed {
+            PomodoroPhase::Focus => (
+                "Focus complete".to_string(),
+                match done.next {
+                    PomodoroPhase::LongBreak => format!("{}m long break", config.pomodoro_long_break_mins),
+                    _ => format!("{}m break", config.pomodoro_short_break_mins),
+                },
+                "#22c55e".to_string(),
+            ),
+            PomodoroPhase::ShortBreak | PomodoroPhase::LongBreak => (
+                "Break over".to_string(),
+                "Ready to focus".to_string(),
+                "#ffb454".to_string(),
+            ),
+        };
+        events.push(WidgetGlanceEvent {
+            widget_id: "pomodoro".to_string(),
+            icon: "clock-world".to_string(),
+            label: title,
+            value,
+            accent,
+            dedupe_key: format!("pomodoro:{}:{}", now_utc.timestamp(), match done.completed {
+                PomodoroPhase::Focus => "focus",
+                PomodoroPhase::ShortBreak => "short_break",
+                PomodoroPhase::LongBreak => "long_break",
+            }),
+        });
+    }
     for event in events {
         let should_emit = state
             .delivery
@@ -761,18 +1014,155 @@ fn maybe_fetch_weather(app: &AppHandle) {
     });
 }
 
+fn maybe_fetch_football(app: &AppHandle) {
+    let state = app.state::<WidgetState>();
+    let config = state
+        .config
+        .lock()
+        .map(|config| config.clone())
+        .unwrap_or_default();
+    if !config.enabled.football || config.football_leagues.is_empty() {
+        return;
+    }
+    let now_unix = Utc::now().timestamp().max(0) as u64;
+    let last_attempt = state.football_last_attempt.load(Ordering::Relaxed);
+    if last_attempt != 0 && now_unix.saturating_sub(last_attempt) < 60 {
+        return;
+    }
+    if state.football_fetching.swap(true, Ordering::SeqCst) {
+        return;
+    }
+    state.football_last_attempt.store(now_unix, Ordering::Relaxed);
+    let leagues = config.football_leagues.clone();
+    let request_key = football::leagues_key(&leagues);
+    let tz = effective_tz(config.location.as_ref());
+    let app_handle = app.clone();
+
+    tauri::async_runtime::spawn(async move {
+        let result = match reqwest::Client::builder()
+            .timeout(StdDuration::from_secs(8))
+            .build()
+        {
+            Ok(client) => football::fetch_scoreboard(&client, &leagues, tz).await,
+            Err(_) => Err("Couldn't load football scores".to_string()),
+        };
+        let state = app_handle.state::<WidgetState>();
+        let matches_config = state
+            .config
+            .lock()
+            .map(|c| c.enabled.football && football::leagues_key(&c.football_leagues) == request_key)
+            .unwrap_or(false);
+        match result {
+            Ok(matches) => {
+                if matches_config {
+                    let cache = FootballCache {
+                        leagues_key: request_key,
+                        fetched_at: Utc::now().timestamp().max(0) as u64,
+                        matches,
+                    };
+                    let _ = football::save_cache(&football_cache_path(&state.config_dir), &cache);
+                    state.football_failed.store(false, Ordering::Relaxed);
+                }
+            }
+            Err(_) => {
+                if matches_config {
+                    state.football_failed.store(true, Ordering::Relaxed);
+                }
+            }
+        }
+        state.football_fetching.store(false, Ordering::SeqCst);
+        recompute_now(&app_handle);
+    });
+}
+
+fn maybe_fetch_stocks(app: &AppHandle) {
+    let state = app.state::<WidgetState>();
+    let config = state
+        .config
+        .lock()
+        .map(|config| config.clone())
+        .unwrap_or_default();
+    if !config.enabled.stocks || config.stock_symbols.is_empty() {
+        return;
+    }
+    let now_unix = Utc::now().timestamp().max(0) as u64;
+    let last_attempt = state.stocks_last_attempt.load(Ordering::Relaxed);
+    if last_attempt != 0 && now_unix.saturating_sub(last_attempt) < 15 {
+        return;
+    }
+    if state.stocks_fetching.swap(true, Ordering::SeqCst) {
+        return;
+    }
+    state.stocks_last_attempt.store(now_unix, Ordering::Relaxed);
+    let symbols = config.stock_symbols.clone();
+    let request_key = stocks::symbols_key(&symbols);
+    let app_handle = app.clone();
+
+    tauri::async_runtime::spawn(async move {
+        let result = match reqwest::Client::builder()
+            .timeout(StdDuration::from_secs(8))
+            .build()
+        {
+            Ok(client) => stocks::fetch_quotes(&client, &symbols).await,
+            Err(_) => Err("Couldn't load stock quotes".to_string()),
+        };
+        let state = app_handle.state::<WidgetState>();
+        let matches_config = state
+            .config
+            .lock()
+            .map(|c| c.enabled.stocks && stocks::symbols_key(&c.stock_symbols) == request_key)
+            .unwrap_or(false);
+        match result {
+            Ok(quotes) => {
+                if matches_config {
+                    let cache = StocksCache {
+                        symbols_key: request_key,
+                        fetched_at: Utc::now().timestamp().max(0) as u64,
+                        quotes,
+                    };
+                    let _ = stocks::save_cache(&stocks_cache_path(&state.config_dir), &cache);
+                    state.stocks_failed.store(false, Ordering::Relaxed);
+                }
+            }
+            Err(_) => {
+                if matches_config {
+                    state.stocks_failed.store(true, Ordering::Relaxed);
+                }
+            }
+        }
+        state.stocks_fetching.store(false, Ordering::SeqCst);
+        recompute_now(&app_handle);
+    });
+}
+
 pub fn spawn_widget_engine(app: AppHandle) {
     recompute_now(&app);
     maybe_fetch_weather(&app);
+    maybe_fetch_football(&app);
+    maybe_fetch_stocks(&app);
     tauri::async_runtime::spawn(async move {
-        let mut interval = tokio::time::interval(StdDuration::from_secs(5));
+        let mut interval = tokio::time::interval(StdDuration::from_secs(1));
         let mut tick_count: u64 = 0;
         loop {
             interval.tick().await;
             tick_count = tick_count.wrapping_add(1);
-            recompute_now(&app);
-            if tick_count.is_multiple_of(6) {
+            let pomo_running = app
+                .state::<WidgetState>()
+                .pomodoro
+                .lock()
+                .map(|p| p.is_running())
+                .unwrap_or(false);
+            if pomo_running || tick_count.is_multiple_of(5) {
+                recompute_now(&app);
+            }
+            if tick_count.is_multiple_of(15) {
+                maybe_fetch_stocks(&app);
+            }
+            if tick_count.is_multiple_of(30) {
                 maybe_fetch_weather(&app);
+            }
+            if tick_count.is_multiple_of(60) {
+                maybe_fetch_football(&app);
             }
         }
     });
@@ -835,6 +1225,14 @@ mod tests {
         let mut cfg = valid_widgets_config();
         cfg.location.as_mut().unwrap().longitude = -181.0;
         assert!(validate_widgets_config(&cfg).is_err());
+
+        let mut cfg = valid_widgets_config();
+        cfg.football_leagues = vec!["unknown.league".to_string()];
+        assert!(validate_widgets_config(&cfg).is_err());
+
+        let mut cfg = valid_widgets_config();
+        cfg.stock_symbols = vec!["INVALID SYMBOL!".to_string()];
+        assert!(validate_widgets_config(&cfg).is_err());
     }
 
     #[test]
@@ -846,7 +1244,9 @@ mod tests {
         match snapshot {
             WidgetSnapshot::Prayer { .. } => "prayer",
             WidgetSnapshot::Weather { .. } => "weather",
-            WidgetSnapshot::Hijri { .. } => "hijri",
+            WidgetSnapshot::Football { .. } => "football",
+            WidgetSnapshot::Stocks { .. } => "stocks",
+            WidgetSnapshot::Pomodoro(_) => "pomodoro",
             WidgetSnapshot::WorldClock { .. } => "world_clock",
             WidgetSnapshot::System { .. } => "system",
         }
@@ -857,7 +1257,9 @@ mod tests {
         cfg.enabled = EnabledWidgets {
             prayer: true,
             weather: true,
-            hijri: true,
+            football: true,
+            stocks: true,
+            pomodoro: true,
             ai_usage: true,
             world_clock: true,
             system: true,
@@ -901,9 +1303,23 @@ mod tests {
         let now = chrono::TimeZone::with_ymd_and_hms(&Utc, 2026, 12, 15, 10, 0, 0)
             .single()
             .unwrap();
-        let snapshots = build_snapshots(&config, now, &sample_system(), Some(&cache), false);
+        let snapshots = build_snapshots(
+            &config,
+            now,
+            &sample_system(),
+            Some(&cache),
+            false,
+            None,
+            false,
+            None,
+            false,
+            None,
+        );
         let ids: Vec<&str> = snapshots.iter().map(snapshot_id).collect();
-        assert_eq!(ids, vec!["prayer", "weather", "hijri", "world_clock", "system"]);
+        assert_eq!(
+            ids,
+            vec!["prayer", "weather", "world_clock", "football", "stocks", "pomodoro", "system"]
+        );
 
         match &snapshots[0] {
             WidgetSnapshot::Prayer {
@@ -923,12 +1339,26 @@ mod tests {
         disabled.enabled = EnabledWidgets {
             prayer: false,
             weather: false,
-            hijri: false,
+            football: false,
+            stocks: false,
+            pomodoro: false,
             ai_usage: false,
             world_clock: false,
             system: false,
         };
-        assert!(build_snapshots(&disabled, now, &sample_system(), Some(&cache), false).is_empty());
+        assert!(build_snapshots(
+            &disabled,
+            now,
+            &sample_system(),
+            Some(&cache),
+            false,
+            None,
+            false,
+            None,
+            false,
+            None,
+        )
+        .is_empty());
     }
 
     #[test]
@@ -938,7 +1368,7 @@ mod tests {
         let now = chrono::TimeZone::with_ymd_and_hms(&Utc, 2026, 12, 15, 10, 0, 0)
             .single()
             .unwrap();
-        let snapshots = build_snapshots(&config, now, &sample_system(), None, false);
+        let snapshots = build_snapshots(&config, now, &sample_system(), None, false, None, false, None, false, None);
         match &snapshots[0] {
             WidgetSnapshot::Prayer {
                 available,
@@ -969,7 +1399,7 @@ mod tests {
         let config = all_widgets_config();
         let location = config.location.as_ref().unwrap();
         let cache = sample_cache(location);
-        let without_cache = build_snapshots(&config, now, &sample_system(), None, false);
+        let without_cache = build_snapshots(&config, now, &sample_system(), None, false, None, false, None, false, None);
         match &without_cache[1] {
             WidgetSnapshot::Weather {
                 available,
@@ -981,7 +1411,7 @@ mod tests {
             }
             _ => panic!("expected weather snapshot"),
         }
-        let with_cache = build_snapshots(&config, now, &sample_system(), Some(&cache), false);
+        let with_cache = build_snapshots(&config, now, &sample_system(), Some(&cache), false, None, false, None, false, None);
         match &with_cache[1] {
             WidgetSnapshot::Weather {
                 available,
@@ -1007,36 +1437,10 @@ mod tests {
             }
             _ => panic!("expected weather snapshot"),
         }
-        let stale = build_snapshots(&config, now, &sample_system(), Some(&cache), true);
+        let stale = build_snapshots(&config, now, &sample_system(), Some(&cache), true, None, false, None, false, None);
         match &stale[1] {
             WidgetSnapshot::Weather { stale, .. } => assert!(stale),
             _ => panic!("expected weather snapshot"),
-        }
-    }
-
-    #[test]
-    fn hijri_uses_location_timezone_date() {
-        let mut config = WidgetsConfig::default();
-        config.enabled.weather = false;
-        config.enabled.ai_usage = false;
-        config.enabled.hijri = true;
-        config.location = Some(WidgetLocation {
-            label: "Jakarta".to_string(),
-            latitude: -6.2088,
-            longitude: 106.8456,
-            timezone: "Asia/Jakarta".to_string(),
-        });
-        let now = chrono::TimeZone::with_ymd_and_hms(&Utc, 2026, 12, 15, 20, 0, 0)
-            .single()
-            .unwrap();
-        let snapshots = build_snapshots(&config, now, &sample_system(), None, false);
-        match &snapshots[0] {
-            WidgetSnapshot::Hijri { day, month, year, .. } => {
-                assert_eq!(*day, 6);
-                assert_eq!(month, "Rajab");
-                assert_eq!(*year, 1448);
-            }
-            _ => panic!("expected hijri snapshot"),
         }
     }
 

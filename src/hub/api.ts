@@ -13,7 +13,7 @@ import type {
   ParsedReminderPreview,
   SyncReportView,
   SyncStatusView,
-  WidgetsConfigView,
+  HubWidgetsConfigView,
 } from "./types";
 
 function requireBackend<T>(value: T | null, _what: string): T {
@@ -97,15 +97,15 @@ export async function persistSettings(input: {
   );
 }
 
-export async function fetchWidgetsConfig(): Promise<WidgetsConfigView> {
-  return requireBackend(await safeInvoke<WidgetsConfigView>("get_widgets_config"), "Widgets");
+export async function fetchWidgetsConfig(): Promise<HubWidgetsConfigView> {
+  return requireBackend(await safeInvoke<HubWidgetsConfigView>("get_widgets_config"), "Widgets");
 }
 
 export async function persistWidgetsConfig(
-  config: WidgetsConfigView
-): Promise<WidgetsConfigView> {
+  config: HubWidgetsConfigView
+): Promise<HubWidgetsConfigView> {
   return requireBackend(
-    await safeInvoke<WidgetsConfigView>("save_widgets_config", { config }),
+    await safeInvoke<HubWidgetsConfigView>("save_widgets_config", { config }),
     "Save widgets"
   );
 }

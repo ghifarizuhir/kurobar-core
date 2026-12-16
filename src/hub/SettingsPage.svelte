@@ -20,15 +20,40 @@
   } from "./api";
   import type {
     CrashReportView,
+    HubWidgetId,
+    HubWidgetsConfigView,
     LocationResult,
-    WidgetId,
-    WidgetsConfigView,
     WorldClockEntry
   } from "./types";
 
   type Theme = "classic" | "instrument";
 
-  const widgetRows: { id: WidgetId; label: string; description: string }[] = [
+  function defaultHubWidgetsConfig(): HubWidgetsConfigView {
+    const base = defaultWidgetsConfig();
+    return {
+      ...base,
+      enabled: {
+        ...base.enabled,
+        football: false,
+        stocks: false,
+        pomodoro: true
+      },
+      football_leagues: ["eng.1", "esp.1", "uefa.champions"],
+      stock_symbols: ["NVDA", "AAPL", "TSLA"],
+      pomodoro_focus_mins: 25,
+      pomodoro_short_break_mins: 5,
+      pomodoro_long_break_mins: 15,
+      pomodoro_sessions_before_long: 4,
+      pomodoro_task_label: "Deep work"
+    };
+  }
+
+  const widgetRows: { id: HubWidgetId; label: string; description: string }[] = [
+    {
+      id: "pomodoro",
+      label: "Pomodoro",
+      description: "Focus timer with duration presets and break cycles."
+    },
     {
       id: "prayer",
       label: "Prayer times",
@@ -40,9 +65,14 @@
       description: "Current conditions and rain/change glance."
     },
     {
-      id: "hijri",
-      label: "Hijri date",
-      description: "Local Islamic calendar date."
+      id: "football",
+      label: "Live football",
+      description: "Live scores and upcoming fixtures, 1 match per page."
+    },
+    {
+      id: "stocks",
+      label: "Live stocks",
+      description: "Live ticker prices and intraday sparklines, 1 stock per page."
     },
     {
       id: "ai_usage",
@@ -81,7 +111,18 @@
   let reports = $state<CrashReportView[]>([]);
   let diagnosticsMessage = $state("");
 
-  let widgetsConfig = $state<WidgetsConfigView>(defaultWidgetsConfig());
+  const footballLeagueOptions = [
+    { slug: "eng.1", label: "PL" },
+    { slug: "esp.1", label: "LaLiga" },
+    { slug: "uefa.champions", label: "UCL" },
+    { slug: "ita.1", label: "Serie A" },
+    { slug: "ger.1", label: "Bundesliga" },
+    { slug: "fra.1", label: "Ligue 1" }
+  ] as const;
+
+  let widgetsConfig = $state<HubWidgetsConfigView>(defaultHubWidgetsConfig());
+  let stockSymbolInput = $state("");
+  let stockSymbolError = $state("");
   let locationQuery = $state("");
   let locationResults = $state<LocationResult[]>([]);
   let locationError = $state("");
@@ -295,13 +336,48 @@
     autostart = false;
     alerts = true;
     keyInput = "";
-    widgetsConfig = defaultWidgetsConfig();
+    widgetsConfig = defaultHubWidgetsConfig();
+    stockSymbolInput = "";
+    stockSymbolError = "";
     locationQuery = "";
     clockQuery = "";
     locationSeq += 1;
     clockSeq += 1;
     clearLocationSearch();
     clearClockSearch();
+  }
+  function toggleFootballLeague(slug: string) {
+    const exists = widgetsConfig.football_leagues.includes(slug);
+    if (exists) {
+      widgetsConfig.football_leagues = widgetsConfig.football_leagues.filter((s) => s !== slug);
+      return;
+    }
+    if (widgetsConfig.football_leagues.length >= 3) return;
+    widgetsConfig.football_leagues = [...widgetsConfig.football_leagues, slug];
+  }
+
+  function addStockSymbol() {
+    const sym = stockSymbolInput.trim().toUpperCase();
+    if (!sym) return;
+    if (!/^[A-Z0-9.\-^]{1,12}$/.test(sym)) {
+      stockSymbolError = "Use 1–12 ticker characters (e.g. NVDA, BBCA.JK, ^GSPC).";
+      return;
+    }
+    if (widgetsConfig.stock_symbols.includes(sym)) {
+      stockSymbolError = `${sym} is already in your watchlist.`;
+      return;
+    }
+    if (widgetsConfig.stock_symbols.length >= 5) {
+      stockSymbolError = "Up to 5 stock symbols are allowed.";
+      return;
+    }
+    stockSymbolError = "";
+    widgetsConfig.stock_symbols = [...widgetsConfig.stock_symbols, sym];
+    stockSymbolInput = "";
+  }
+
+  function removeStockSymbol(index: number) {
+    widgetsConfig.stock_symbols = widgetsConfig.stock_symbols.filter((_, i) => i !== index);
   }
 </script>
 
@@ -460,6 +536,52 @@
         </Field.Field>
 
         <Separator />
+        <Field.Field orientation="horizontal" class="gap-4 px-3.5 py-3">
+          <Field.Content class="gap-0.5">
+            <Field.Label for="setting-pomodoro-task" class="text-[13px] leading-snug font-normal">
+              Pomodoro task label
+            </Field.Label>
+            <Field.Description class="text-[11px] leading-snug text-muted-foreground">
+              Shown next to the phase indicator on the notch.
+            </Field.Description>
+          </Field.Content>
+          <Input
+            id="setting-pomodoro-task"
+            class="h-8 w-[170px]"
+            maxlength={40}
+            bind:value={widgetsConfig.pomodoro_task_label}
+          />
+        </Field.Field>
+
+        <Separator />
+        <Field.Field orientation="horizontal" class="gap-4 px-3.5 py-3">
+          <Field.Content class="gap-0.5">
+            <Field.Label class="text-[13px] leading-snug font-normal">Pomodoro focus duration</Field.Label>
+            <Field.Description class="text-[11px] leading-snug text-muted-foreground">
+              Default focus session length (5m short breaks).
+            </Field.Description>
+          </Field.Content>
+          <ToggleGroup.Root
+            type="single"
+            value={String(widgetsConfig.pomodoro_focus_mins)}
+            onValueChange={(value) => {
+              const next = Number(value);
+              if (next === 15 || next === 25 || next === 45 || next === 60) {
+                widgetsConfig.pomodoro_focus_mins = next;
+              }
+            }}
+            variant="outline"
+            size="sm"
+            aria-label="Pomodoro focus duration"
+          >
+            <ToggleGroup.Item value="15" class="h-7 px-2 text-xs">15m</ToggleGroup.Item>
+            <ToggleGroup.Item value="25" class="h-7 px-2 text-xs">25m</ToggleGroup.Item>
+            <ToggleGroup.Item value="45" class="h-7 px-2 text-xs">45m</ToggleGroup.Item>
+            <ToggleGroup.Item value="60" class="h-7 px-2 text-xs">60m</ToggleGroup.Item>
+          </ToggleGroup.Root>
+        </Field.Field>
+
+        <Separator />
         <Field.Field class="gap-2 px-3.5 py-3">
           <Field.Content class="gap-0.5">
             <Field.Label class="text-[13px] leading-snug font-normal">Prayer method</Field.Label>
@@ -566,6 +688,79 @@
               disabled={!widgetsConfig.quiet_hours.enabled}
             />
           </div>
+        </Field.Field>
+
+        <Separator />
+        <Field.Field class="gap-2 px-3.5 py-3">
+          <Field.Content class="gap-0.5">
+            <Field.Label class="text-[13px] leading-snug font-normal">Football leagues</Field.Label>
+            <Field.Description class="text-[11px] leading-snug text-muted-foreground">
+              Pick up to 3 competitions for the Live football widget.
+            </Field.Description>
+          </Field.Content>
+          <div class="flex flex-wrap gap-1.5">
+            {#each footballLeagueOptions as league (league.slug)}
+              {@const selected = widgetsConfig.football_leagues.includes(league.slug)}
+              <Button
+                type="button"
+                variant={selected ? "default" : "outline"}
+                size="sm"
+                class="h-7 px-2.5 text-xs"
+                onclick={() => toggleFootballLeague(league.slug)}
+              >
+                {league.label}
+              </Button>
+            {/each}
+          </div>
+        </Field.Field>
+
+        <Separator />
+        <Field.Field class="gap-2 px-3.5 py-3">
+          <Field.Content class="gap-0.5">
+            <Field.Label class="text-[13px] leading-snug font-normal">Stock watchlist</Field.Label>
+            <Field.Description class="text-[11px] leading-snug text-muted-foreground">
+              Add up to 5 ticker symbols (1 per page in the notch).
+            </Field.Description>
+          </Field.Content>
+          {#if widgetsConfig.stock_symbols.length > 0}
+            <div class="flex flex-wrap gap-1.5">
+              {#each widgetsConfig.stock_symbols as sym, index (sym)}
+                <div class="flex items-center gap-1.5 rounded-md border border-border bg-secondary/40 px-2 py-1 text-xs">
+                  <span class="font-medium">{sym}</span>
+                  <button
+                    type="button"
+                    class="text-muted-foreground hover:text-foreground"
+                    aria-label={`Remove ${sym}`}
+                    onclick={() => removeStockSymbol(index)}
+                  >
+                    ×
+                  </button>
+                </div>
+              {/each}
+            </div>
+          {/if}
+          {#if widgetsConfig.stock_symbols.length < 5}
+            <div class="flex items-center gap-2">
+              <Input
+                id="widget-stock-symbol"
+                placeholder="Add ticker (e.g. NVDA, AAPL, BBCA.JK)"
+                autocomplete="off"
+                bind:value={stockSymbolInput}
+                onkeydown={(e) => {
+                  if (e.key === "Enter") {
+                    e.preventDefault();
+                    addStockSymbol();
+                  }
+                }}
+              />
+              <Button type="button" variant="outline" size="sm" class="h-8 shrink-0 text-xs" onclick={addStockSymbol}>
+                Add
+              </Button>
+            </div>
+            {#if stockSymbolError}
+              <span class="text-[11px] text-destructive">{stockSymbolError}</span>
+            {/if}
+          {/if}
         </Field.Field>
 
         <Separator />

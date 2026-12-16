@@ -35,6 +35,8 @@
     type IconName,
     type MediaSnapshot,
     type NotchState,
+    type PomodoroAction,
+    type PomodoroWidgetData,
     type ReminderItem,
     type ShelfItemView,
     type ShelfRow,
@@ -97,17 +99,19 @@
   let minimizeFullscreen = $state(false);
   let overlayHidden = false;
 
-  const WIDGET_ORDER: WidgetId[] = [
+  const WIDGET_ORDER = [
+    "pomodoro",
     "prayer",
     "weather",
-    "hijri",
+    "football",
+    "stocks",
     "ai_usage",
     "world_clock",
     "system",
-  ];
+  ] as const;
 
   let widgetCards = $derived.by(() => {
-    const cfg = widgetsConfig;
+    const cfg = widgetsConfig as (WidgetsConfigView & { enabled: Record<string, boolean> }) | null;
     if (!cfg) return [] as WidgetCard[];
     const cards: WidgetCard[] = [];
     for (const id of WIDGET_ORDER) {
@@ -116,11 +120,36 @@
         cards.push({ id: "ai_usage", tools: aiTools });
         continue;
       }
-      const snapshot = widgetSnapshots.find((item) => item.id === id);
-      if (snapshot) cards.push(snapshot);
+      const snapshot = (widgetSnapshots as unknown as Array<{ id: string }>).find((item) => item.id === id);
+      if (snapshot) cards.push(snapshot as WidgetCard);
     }
     return cards;
   });
+
+  let activePomodoro = $derived.by(() => {
+    const snap = (widgetSnapshots as unknown as WidgetCard[]).find(
+      (item): item is PomodoroWidgetData => item.id === "pomodoro"
+    );
+    if (!snap || snap.status !== "running") return null;
+    return snap.formatted;
+  });
+
+  async function handlePomodoroAction(action: PomodoroAction) {
+    const updated = await safeInvoke<PomodoroWidgetData>("pomodoro_action", { action });
+    if (updated) {
+      const nextSnap = { ...updated, id: "pomodoro" as const };
+      const idx = (widgetSnapshots as unknown as Array<{ id: string }>).findIndex(
+        (item) => item.id === "pomodoro"
+      );
+      if (idx >= 0) {
+        widgetSnapshots = widgetSnapshots.map((item, i) =>
+          i === idx ? (nextSnap as unknown as WidgetSnapshot) : item
+        );
+      } else {
+        widgetSnapshots = [...widgetSnapshots, nextSnap as unknown as WidgetSnapshot];
+      }
+    }
+  }
 
   $effect(() => {
     if (shouldClearGlanceForState(notchState)) {
@@ -1345,6 +1374,7 @@
       <IdlePill
         {clock}
         reminder={reminders.length > 0 ? reminders[0].formatted_due : null}
+        pomodoro={activePomodoro}
         lookX={miniLookX}
         lookY={miniLookY}
         shelfCount={shelfStats.count}
@@ -1462,7 +1492,11 @@
               onDraggingChange={(d) => (sliderDragging = d)}
             />
           {:else if activeTool === "widgets"}
-            <WidgetsPanel cards={widgetCards} onManage={() => handleOpenHub("settings")} />
+            <WidgetsPanel
+              cards={widgetCards}
+              onPomodoroAction={handlePomodoroAction}
+              onManage={() => handleOpenHub("settings")}
+            />
           {:else if activeTool === "shelf"}
             <ShelfPanel
               items={shelfItems}

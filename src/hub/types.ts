@@ -1,5 +1,11 @@
 export type HubPage = "console" | "notes" | "reminders" | "devices" | "settings";
 
+import type {
+  EnabledWidgets,
+  WidgetId,
+  WidgetsConfigView
+} from "kurobar-ui";
+
 export type {
   EnabledWidgets,
   LocationResult,
@@ -9,6 +15,25 @@ export type {
   WidgetsConfigView,
   WorldClockEntry
 } from "kurobar-ui";
+
+export type HubWidgetId = WidgetId | "football" | "stocks" | "pomodoro";
+
+export type HubEnabledWidgets = EnabledWidgets & {
+  football: boolean;
+  stocks: boolean;
+  pomodoro: boolean;
+};
+
+export interface HubWidgetsConfigView extends Omit<WidgetsConfigView, "enabled"> {
+  enabled: HubEnabledWidgets;
+  football_leagues: string[];
+  stock_symbols: string[];
+  pomodoro_focus_mins: number;
+  pomodoro_short_break_mins: number;
+  pomodoro_long_break_mins: number;
+  pomodoro_sessions_before_long: number;
+  pomodoro_task_label: string;
+}
 
 export interface HubNoteItem {
   id: number;

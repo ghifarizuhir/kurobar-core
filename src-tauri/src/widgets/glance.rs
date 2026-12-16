@@ -316,6 +316,7 @@ mod tests {
                 end: "06:00".to_string(),
             },
             world_clocks: Vec::new(),
+            ..WidgetsConfig::default()
         }
     }
 

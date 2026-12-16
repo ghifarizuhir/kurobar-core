@@ -234,7 +234,6 @@ mod tests {
         let cfg = WidgetsConfig::default();
         assert!(!cfg.enabled.prayer);
         assert!(cfg.enabled.weather);
-        assert!(!cfg.enabled.hijri);
         assert!(cfg.enabled.ai_usage);
         assert!(!cfg.enabled.world_clock);
         assert!(!cfg.enabled.system);
@@ -307,7 +306,7 @@ mod tests {
         .unwrap();
 
         let mut widgets = WidgetsConfig::default();
-        widgets.enabled.hijri = true;
+        widgets.enabled.prayer = true;
         widgets.enabled.world_clock = true;
 
         persist_widgets_config(&dir, &widgets).unwrap();
