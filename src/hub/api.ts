@@ -7,13 +7,12 @@ import type {
   HubReminderItem,
   HubSettingsView,
   JoinStartView,
-  LocationResult,
   PairingStartView,
   PairingStatusView,
   ParsedReminderPreview,
+  PomodoroConfig,
   SyncReportView,
   SyncStatusView,
-  HubWidgetsConfigView,
 } from "./types";
 
 function requireBackend<T>(value: T | null, _what: string): T {
@@ -97,21 +96,15 @@ export async function persistSettings(input: {
   );
 }
 
-export async function fetchWidgetsConfig(): Promise<HubWidgetsConfigView> {
-  return requireBackend(await safeInvoke<HubWidgetsConfigView>("get_widgets_config"), "Widgets");
+export async function fetchPomodoroConfig(): Promise<PomodoroConfig> {
+  return requireBackend(await safeInvoke<PomodoroConfig>("get_pomodoro_config"), "Pomodoro");
 }
 
-export async function persistWidgetsConfig(
-  config: HubWidgetsConfigView
-): Promise<HubWidgetsConfigView> {
+export async function persistPomodoroConfig(config: PomodoroConfig): Promise<PomodoroConfig> {
   return requireBackend(
-    await safeInvoke<HubWidgetsConfigView>("save_widgets_config", { config }),
-    "Save widgets"
+    await safeInvoke<PomodoroConfig>("save_pomodoro_config", { config }),
+    "Save pomodoro"
   );
-}
-
-export async function searchLocation(query: string): Promise<LocationResult[]> {
-  return (await safeInvoke<LocationResult[]>("search_location", { query })) ?? [];
 }
 
 export async function openHub(page?: HubPage): Promise<void> {

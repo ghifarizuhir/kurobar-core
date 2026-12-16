@@ -1,5 +1,8 @@
 use chrono::{DateTime, Duration, Utc};
 use serde::{Deserialize, Serialize};
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
+use tauri::{AppHandle, Emitter, Manager, State};
 
 pub const DEFAULT_FOCUS_MINS: u32 = 25;
 pub const DEFAULT_SHORT_BREAK_MINS: u32 = 5;
@@ -35,10 +38,44 @@ pub enum PomodoroAction {
     SetTask { label: String },
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct PomodoroCompletion {
     pub completed: PomodoroPhase,
     pub next: PomodoroPhase,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(default)]
+pub struct PomodoroConfig {
+    pub focus_mins: u32,
+    pub short_break_mins: u32,
+    pub long_break_mins: u32,
+    pub sessions_before_long: u32,
+    pub task_label: String,
+}
+
+impl Default for PomodoroConfig {
+    fn default() -> Self {
+        Self {
+            focus_mins: DEFAULT_FOCUS_MINS,
+            short_break_mins: DEFAULT_SHORT_BREAK_MINS,
+            long_break_mins: DEFAULT_LONG_BREAK_MINS,
+            sessions_before_long: DEFAULT_SESSIONS_BEFORE_LONG,
+            task_label: DEFAULT_TASK_LABEL.to_string(),
+        }
+    }
+}
+
+impl PomodoroConfig {
+    pub fn sanitized(self) -> Self {
+        Self {
+            focus_mins: clamp_focus_mins(self.focus_mins),
+            short_break_mins: clamp_short_break_mins(self.short_break_mins),
+            long_break_mins: clamp_long_break_mins(self.long_break_mins),
+            sessions_before_long: clamp_sessions(self.sessions_before_long),
+            task_label: sanitize_task_label(&self.task_label),
+        }
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -103,6 +140,16 @@ impl PomodoroEngine {
             remaining_secs: focus * 60,
             ends_at: None,
         }
+    }
+
+    pub fn from_config(cfg: &PomodoroConfig) -> Self {
+        Self::new(
+            cfg.focus_mins,
+            cfg.short_break_mins,
+            cfg.long_break_mins,
+            cfg.sessions_before_long,
+            cfg.task_label.clone(),
+        )
     }
 
     pub fn apply_config(
@@ -265,6 +312,165 @@ impl PomodoroEngine {
             task_label: self.task_label.clone(),
         }
     }
+}
+
+struct PomodoroInner {
+    config: PomodoroConfig,
+    engine: PomodoroEngine,
+}
+
+pub struct PomodoroState {
+    config_path: PathBuf,
+    inner: Arc<Mutex<PomodoroInner>>,
+}
+
+impl PomodoroState {
+    pub fn new(app_data_dir: PathBuf) -> Self {
+        let config_path = app_data_dir.join("pomodoro.json");
+        let config = load_config(&config_path);
+        let engine = PomodoroEngine::from_config(&config);
+        Self {
+            config_path,
+            inner: Arc::new(Mutex::new(PomodoroInner { config, engine })),
+        }
+    }
+}
+
+fn load_config(path: &Path) -> PomodoroConfig {
+    let Ok(raw) = std::fs::read_to_string(path) else {
+        return PomodoroConfig::default();
+    };
+    serde_json::from_str::<PomodoroConfig>(&raw)
+        .unwrap_or_default()
+        .sanitized()
+}
+
+fn save_config(path: &Path, config: &PomodoroConfig) -> Result<(), String> {
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent).map_err(|e| format!("create pomodoro dir failed: {e}"))?;
+    }
+    let json = serde_json::to_string_pretty(config)
+        .map_err(|e| format!("serialize pomodoro config failed: {e}"))?;
+    std::fs::write(path, json).map_err(|e| format!("write pomodoro config failed: {e}"))
+}
+
+#[tauri::command]
+pub fn get_pomodoro_state(state: State<'_, PomodoroState>) -> Result<PomodoroSnapshot, String> {
+    let guard = state
+        .inner
+        .lock()
+        .map_err(|_| "pomodoro lock poisoned".to_string())?;
+    Ok(guard.engine.snapshot(Utc::now()))
+}
+
+#[tauri::command]
+pub fn pomodoro_action(
+    app: AppHandle,
+    state: State<'_, PomodoroState>,
+    action: PomodoroAction,
+) -> Result<PomodoroSnapshot, String> {
+    let now = Utc::now();
+    let (snapshot, config_changed) = {
+        let mut guard = state
+            .inner
+            .lock()
+            .map_err(|_| "pomodoro lock poisoned".to_string())?;
+        let mut changed = false;
+        match &action {
+            PomodoroAction::SetPreset { minutes } => {
+                guard.config.focus_mins = clamp_focus_mins(*minutes);
+                changed = true;
+            }
+            PomodoroAction::SetTask { label } => {
+                guard.config.task_label = sanitize_task_label(label);
+                changed = true;
+            }
+            _ => {}
+        }
+        guard.engine.apply_action(action, now);
+        let snap = guard.engine.snapshot(now);
+        let cfg = if changed {
+            Some(guard.config.clone())
+        } else {
+            None
+        };
+        (snap, cfg)
+    };
+
+    if let Some(cfg) = config_changed {
+        let _ = save_config(&state.config_path, &cfg);
+        let _ = app.emit("pomodoro-config-updated", &cfg);
+    }
+    let _ = app.emit("pomodoro-updated", &snapshot);
+    Ok(snapshot)
+}
+
+#[tauri::command]
+pub fn get_pomodoro_config(state: State<'_, PomodoroState>) -> Result<PomodoroConfig, String> {
+    let guard = state
+        .inner
+        .lock()
+        .map_err(|_| "pomodoro lock poisoned".to_string())?;
+    Ok(guard.config.clone())
+}
+
+#[tauri::command]
+pub fn save_pomodoro_config(
+    app: AppHandle,
+    state: State<'_, PomodoroState>,
+    config: PomodoroConfig,
+) -> Result<PomodoroConfig, String> {
+    let clean = config.sanitized();
+    save_config(&state.config_path, &clean)?;
+
+    let snapshot = {
+        let mut guard = state
+            .inner
+            .lock()
+            .map_err(|_| "pomodoro lock poisoned".to_string())?;
+        guard.config = clean.clone();
+        guard.engine.apply_config(
+            clean.focus_mins,
+            clean.short_break_mins,
+            clean.long_break_mins,
+            clean.sessions_before_long,
+            &clean.task_label,
+        );
+        guard.engine.snapshot(Utc::now())
+    };
+
+    let _ = app.emit("pomodoro-config-updated", &clean);
+    let _ = app.emit("pomodoro-updated", &snapshot);
+    Ok(clean)
+}
+
+pub fn spawn_pomodoro_ticker(app: AppHandle) {
+    tauri::async_runtime::spawn(async move {
+        let mut interval = tokio::time::interval(std::time::Duration::from_secs(1));
+        interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+        loop {
+            interval.tick().await;
+            let Some(state) = app.try_state::<PomodoroState>() else {
+                continue;
+            };
+            let now = Utc::now();
+            let (snapshot, completion) = {
+                let Ok(mut guard) = state.inner.lock() else {
+                    continue;
+                };
+                if !guard.engine.is_running() {
+                    continue;
+                }
+                let done = guard.engine.tick(now);
+                let snap = guard.engine.snapshot(now);
+                (snap, done)
+            };
+            let _ = app.emit("pomodoro-updated", &snapshot);
+            if let Some(done) = completion {
+                let _ = app.emit("pomodoro-completed", &done);
+            }
+        }
+    });
 }
 
 pub fn format_mm_ss(total_secs: u32) -> String {

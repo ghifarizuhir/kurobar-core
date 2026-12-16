@@ -8,25 +8,22 @@
     MediaCompact,
     MediaPlayerCard,
     NotchShell,
+    PomodoroPanel,
     QuickPeek,
     ShelfPanel,
     TaskBanner,
     VoiceStage,
     VolumePeek,
-    WidgetsPanel,
-    PENDING_GLANCE_TTL_MS,
     canAcceptDrop,
     canShowShortcutNotice,
     canStartCapture,
-    glanceActionForState,
+    defaultPomodoroState,
     isUtilityState,
     safeInvoke,
     safeListen,
     setKeyboardMode,
-    shouldClearGlanceForState,
     shouldQueueDue,
     type ActiveTool,
-    type AiToolQuota,
     type AppSettingsView,
     type BatterySnapshot,
     type BluetoothDevice,
@@ -36,23 +33,25 @@
     type MediaSnapshot,
     type NotchState,
     type PomodoroAction,
-    type PomodoroWidgetData,
+    type PomodoroPhase,
+    type PomodoroState,
     type ReminderItem,
     type ShelfItemView,
     type ShelfRow,
     type ShelfStatsView,
-    type VolumeSnapshot,
-    type WidgetCard,
-    type WidgetGlance,
-    type WidgetId,
-    type WidgetSnapshot,
-    type WidgetsConfigView
+    type VolumeSnapshot
   } from "kurobar-ui";
   import { convertFileSrc } from "@tauri-apps/api/core";
   import { getCurrentWebview } from "@tauri-apps/api/webview";
   import { getCurrentWindow } from "@tauri-apps/api/window";
   import { openHub } from "./hub/api";
   import type { HubPage } from "./hub/types";
+
+  interface AiToolQuota {
+    id: string;
+    name: string;
+    used_percent: number;
+  }
 
   interface OsSnapshot {
     media: MediaSnapshot;
@@ -89,74 +88,21 @@
   let undoItem = $state<ReminderItem | null>(null);
   let bannerError = $state("");
   let aiTools = $state<AiToolQuota[]>([]);
-  let widgetsConfig = $state<WidgetsConfigView | null>(null);
-  let widgetSnapshots = $state<WidgetSnapshot[]>([]);
-  let pendingGlance = $state<{ glance: WidgetGlance; expiresAt: number } | null>(null);
-  let activeGlanceKey = $state<string | null>(null);
+  let pomodoro = $state<PomodoroState>(defaultPomodoroState());
   let theme = $state<"classic" | "instrument">("classic");
   let aiQuotaAlerts = $state(true);
   let hasOpenrouterKey = $state<boolean | null>(null);
   let minimizeFullscreen = $state(false);
   let overlayHidden = false;
 
-  const WIDGET_ORDER = [
-    "pomodoro",
-    "prayer",
-    "weather",
-    "football",
-    "stocks",
-    "ai_usage",
-    "world_clock",
-    "system",
-  ] as const;
-
-  let widgetCards = $derived.by(() => {
-    const cfg = widgetsConfig as (WidgetsConfigView & { enabled: Record<string, boolean> }) | null;
-    if (!cfg) return [] as WidgetCard[];
-    const cards: WidgetCard[] = [];
-    for (const id of WIDGET_ORDER) {
-      if (!cfg.enabled[id]) continue;
-      if (id === "ai_usage") {
-        cards.push({ id: "ai_usage", tools: aiTools });
-        continue;
-      }
-      const snapshot = (widgetSnapshots as unknown as Array<{ id: string }>).find((item) => item.id === id);
-      if (snapshot) cards.push(snapshot as WidgetCard);
-    }
-    return cards;
-  });
-
-  let activePomodoro = $derived.by(() => {
-    const snap = (widgetSnapshots as unknown as WidgetCard[]).find(
-      (item): item is PomodoroWidgetData => item.id === "pomodoro"
-    );
-    if (!snap || snap.status !== "running") return null;
-    return snap.formatted;
-  });
+  let activePomodoro = $derived(pomodoro.status === "running" ? pomodoro.formatted : null);
 
   async function handlePomodoroAction(action: PomodoroAction) {
-    const updated = await safeInvoke<PomodoroWidgetData>("pomodoro_action", { action });
+    const updated = await safeInvoke<PomodoroState>("pomodoro_action", { action });
     if (updated) {
-      const nextSnap = { ...updated, id: "pomodoro" as const };
-      const idx = (widgetSnapshots as unknown as Array<{ id: string }>).findIndex(
-        (item) => item.id === "pomodoro"
-      );
-      if (idx >= 0) {
-        widgetSnapshots = widgetSnapshots.map((item, i) =>
-          i === idx ? (nextSnap as unknown as WidgetSnapshot) : item
-        );
-      } else {
-        widgetSnapshots = [...widgetSnapshots, nextSnap as unknown as WidgetSnapshot];
-      }
+      pomodoro = updated;
     }
   }
-
-  $effect(() => {
-    if (shouldClearGlanceForState(notchState)) {
-      pendingGlance = null;
-      activeGlanceKey = null;
-    }
-  });
   let miniMode = $state(false);
   let miniLookX = $state(0);
   let miniLookY = $state(0);
@@ -353,9 +299,8 @@
   let unlistenCaptureError: (() => void) | null = null;
   let unlistenCaptureCancelled: (() => void) | null = null;
   let unlistenDrag: (() => void) | null = null;
-  let unlistenWidgetsConfig: (() => void) | null = null;
-  let unlistenWidgets: (() => void) | null = null;
-  let unlistenWidgetsGlance: (() => void) | null = null;
+  let unlistenPomodoro: (() => void) | null = null;
+  let unlistenPomodoroDone: (() => void) | null = null;
   let unlistenSettings: (() => void) | null = null;
   let destroyed = false;
 
@@ -439,37 +384,22 @@
     transientTimer = setTimeout(() => {
       if (notchState === "volume" || notchState === "peek") {
         peekData = null;
-        activeGlanceKey = null;
         notchState = restingState();
         showNextDue();
       }
     }, ms);
   }
 
-  function showWidgetGlance(glance: WidgetGlance) {
+  function handlePomodoroCompleted(ev: { completed: PomodoroPhase; next: PomodoroPhase }) {
+    if (isUtilityState(notchState) || notchState === "expanded" || notchState === "task") return;
     peekData = {
-      icon: glance.icon,
-      label: glance.label,
-      value: glance.value,
-      accent: glance.accent,
+      icon: "timer",
+      label: ev.completed === "focus" ? "Focus done" : "Break done",
+      value: ev.next === "focus" ? "Focus next" : "Break ready",
+      accent: ev.next === "focus" ? "var(--status-amber)" : "var(--status-green)",
     };
     notchState = "peek";
-    activeGlanceKey = glance.dedupe_key;
-    pendingGlance = null;
     scheduleTransientReset(3500);
-  }
-
-  function handleWidgetGlance(glance: WidgetGlance) {
-    if (glance.dedupe_key === activeGlanceKey) return;
-    if (pendingGlance?.glance.dedupe_key === glance.dedupe_key) return;
-    const action = glanceActionForState(notchState);
-    if (action === "show") {
-      showWidgetGlance(glance);
-    } else if (action === "hold") {
-      if (!pendingGlance || Date.now() > pendingGlance.expiresAt) {
-        pendingGlance = { glance, expiresAt: Date.now() + PENDING_GLANCE_TTL_MS };
-      }
-    }
   }
 
   function presentDue(item: ReminderItem) {
@@ -478,8 +408,6 @@
       transientTimer = null;
     }
     peekData = null;
-    activeGlanceKey = null;
-    pendingGlance = null;
     bannerError = "";
     dueBanner = item;
     notchState = "task";
@@ -504,19 +432,11 @@
       presentDue(next);
       return;
     }
-    if (pendingGlance) {
-      if (Date.now() > pendingGlance.expiresAt) {
-        pendingGlance = null;
-        return;
-      }
-      showWidgetGlance(pendingGlance.glance);
-    }
   }
 
   function handleOsPeek(ev: OsPeekPayload) {
     if (isUtilityState(notchState)) return;
     if (notchState === "expanded" || notchState === "task") return;
-    activeGlanceKey = null;
     if (ev.kind === "volume") {
       os.volume = { percent: ev.percent, muted: ev.muted };
       notchState = "volume";
@@ -1213,14 +1133,10 @@
       // Reminders are optional at startup; the due listener will still fire.
     }
     try {
-      const [widgetCfg, snaps] = await Promise.all([
-        safeInvoke<WidgetsConfigView>("get_widgets_config"),
-        safeInvoke<WidgetSnapshot[]>("get_widgets_snapshot"),
-      ]);
-      if (widgetCfg) widgetsConfig = widgetCfg;
-      if (snaps) widgetSnapshots = snaps;
+      const pomoSnap = await safeInvoke<PomodoroState>("get_pomodoro_state");
+      if (pomoSnap) pomodoro = pomoSnap;
     } catch {
-      // Widgets are optional at startup; listeners will still fire.
+      // Pomodoro state is optional outside the desktop shell.
     }
     unlistenDue = await safeListen<ReminderItem>("reminder-due", enqueueDue);
     unlistenAi = await safeListen<AiToolQuota[]>("ai-usage-updated", (list) => {
@@ -1262,27 +1178,13 @@
       }
     });
     unlistenPeek = await safeListen<OsPeekPayload>("os-peek", handleOsPeek);
-    unlistenWidgetsConfig = await safeListen<WidgetsConfigView>(
-      "widgets-config-updated",
-      (cfg) => {
-        widgetsConfig = cfg;
-      }
-    );
-    unlistenWidgets = await safeListen<WidgetSnapshot[]>("widgets-updated", (snaps) => {
-      widgetSnapshots = snaps;
+    unlistenPomodoro = await safeListen<PomodoroState>("pomodoro-updated", (snap) => {
+      pomodoro = snap;
     });
-    unlistenWidgetsGlance = await safeListen<WidgetGlance>(
-      "widgets-glance",
-      handleWidgetGlance
+    unlistenPomodoroDone = await safeListen<{ completed: PomodoroPhase; next: PomodoroPhase }>(
+      "pomodoro-completed",
+      handlePomodoroCompleted
     );
-    try {
-      const queuedGlances = await safeInvoke<WidgetGlance[]>("widgets_ready");
-      if (queuedGlances) {
-        for (const glance of queuedGlances) handleWidgetGlance(glance);
-      }
-    } catch {
-      // Widget readiness is optional outside the desktop shell.
-    }
     unlistenCursor = await safeListen<{ x: number; y: number }>("cursor-look", (pt) => {
       miniLookX = pt.x;
       miniLookY = pt.y;
@@ -1315,9 +1217,8 @@
       unlistenCaptureError?.();
       unlistenCaptureCancelled?.();
       unlistenDrag?.();
-      unlistenWidgetsConfig?.();
-      unlistenWidgets?.();
-      unlistenWidgetsGlance?.();
+      unlistenPomodoro?.();
+      unlistenPomodoroDone?.();
       return;
     }
     void fetchShelf().catch(() => {});
@@ -1349,9 +1250,8 @@
     unlistenCaptureError?.();
     unlistenCaptureCancelled?.();
     unlistenDrag?.();
-    unlistenWidgetsConfig?.();
-    unlistenWidgets?.();
-    unlistenWidgetsGlance?.();
+    unlistenPomodoro?.();
+    unlistenPomodoroDone?.();
     unlistenSettings?.();
     window.removeEventListener("keydown", handleGlobalKey);
     window.removeEventListener("blur", handleWindowBlur);
@@ -1491,11 +1391,10 @@
               onAction={handleMediaAction}
               onDraggingChange={(d) => (sliderDragging = d)}
             />
-          {:else if activeTool === "widgets"}
-            <WidgetsPanel
-              cards={widgetCards}
-              onPomodoroAction={handlePomodoroAction}
-              onManage={() => handleOpenHub("settings")}
+          {:else if activeTool === "pomodoro"}
+            <PomodoroPanel
+              {pomodoro}
+              onAction={handlePomodoroAction}
             />
           {:else if activeTool === "shelf"}
             <ShelfPanel
