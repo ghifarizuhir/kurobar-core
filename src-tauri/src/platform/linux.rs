@@ -358,6 +358,21 @@ fn is_kurobar_window_class(raw: &str) -> bool {
     lower.contains("kurobar") || lower.contains("notch-mvp")
 }
 
+fn is_hub_window_title(title: &str) -> bool {
+    title.trim() == "KuroBar"
+}
+
+fn is_ignored_kurobar_x11_window(props: &str) -> bool {
+    if !is_kurobar_window_class(props) {
+        return false;
+    }
+    // Hub window uses exact title "KuroBar"; overlay uses "kurobar" and capture uses "capture".
+    !props.lines().any(|line| {
+        (line.starts_with("WM_NAME") || line.starts_with("_NET_WM_NAME"))
+            && line.contains("\"KuroBar\"")
+    })
+}
+
 fn parse_x11_active_window_id(raw: &str) -> Option<&str> {
     raw.split_whitespace()
         .map(|part| part.trim_end_matches(','))
@@ -366,14 +381,14 @@ fn parse_x11_active_window_id(raw: &str) -> Option<&str> {
 }
 
 fn is_x11_window_fullscreen(props: &str) -> bool {
-    props.contains("_NET_WM_STATE_FULLSCREEN") && !is_kurobar_window_class(props)
+    props.contains("_NET_WM_STATE_FULLSCREEN") && !is_ignored_kurobar_x11_window(props)
 }
 
 fn is_x11_window_maximized(props: &str) -> bool {
     (props.contains("_NET_WM_STATE_MAXIMIZED_HORZ")
         || props.contains("_NET_WM_STATE_MAXIMIZED_VERT"))
         && !props.contains("_NET_WM_STATE_FULLSCREEN")
-        && !is_kurobar_window_class(props)
+        && !is_ignored_kurobar_x11_window(props)
 }
 
 fn read_x11_window_state() -> (bool, bool) {
@@ -383,7 +398,10 @@ fn read_x11_window_state() -> (bool, bool) {
     let Some(win_id) = parse_x11_active_window_id(&active_raw) else {
         return (false, false);
     };
-    let Some(props) = run_cmd("xprop", &["-id", win_id, "_NET_WM_STATE", "WM_CLASS"]) else {
+    let Some(props) = run_cmd(
+        "xprop",
+        &["-id", win_id, "_NET_WM_STATE", "WM_CLASS", "WM_NAME"],
+    ) else {
         return (false, false);
     };
     (
@@ -392,20 +410,23 @@ fn read_x11_window_state() -> (bool, bool) {
     )
 }
 
+fn parse_hyprland_window_state(raw: &str) -> (bool, bool) {
+    if let Ok(json) = serde_json::from_str::<serde_json::Value>(raw) {
+        let class = json.get("class").and_then(|v| v.as_str()).unwrap_or("");
+        let title = json.get("title").and_then(|v| v.as_str()).unwrap_or("");
+        if is_kurobar_window_class(class) && !is_hub_window_title(title) {
+            return (false, false);
+        }
+        let fs = json.get("fullscreen").and_then(|v| v.as_i64()).unwrap_or(0);
+        return (fs >= 2, fs == 1);
+    }
+    (false, false)
+}
+
 fn read_wayland_window_state() -> (bool, bool) {
     if std::env::var_os("HYPRLAND_INSTANCE_SIGNATURE").is_some() {
         if let Some(raw) = run_cmd("hyprctl", &["activewindow", "-j"]) {
-            if let Ok(json) = serde_json::from_str::<serde_json::Value>(&raw) {
-                let class = json.get("class").and_then(|v| v.as_str()).unwrap_or("");
-                if is_kurobar_window_class(class) {
-                    return (false, false);
-                }
-                let fs = json
-                    .get("fullscreen")
-                    .and_then(|v| v.as_i64())
-                    .unwrap_or(0);
-                return (fs >= 2, fs == 1);
-            }
+            return parse_hyprland_window_state(&raw);
         }
     }
     (false, false)
@@ -656,5 +677,39 @@ mod tests {
         assert_eq!(snap.duration_secs, 180);
         assert!(!snap.shuffle);
         assert!(!snap.repeat);
+    }
+
+    #[test]
+    fn x11_maximized_ignores_overlay_but_detects_hub() {
+        let overlay = concat!(
+            "_NET_WM_STATE(ATOM) = _NET_WM_STATE_MAXIMIZED_HORZ, _NET_WM_STATE_MAXIMIZED_VERT\n",
+            "WM_CLASS(STRING) = \"kurobar\", \"Kurobar\"\n",
+            "WM_NAME(STRING) = \"kurobar\"\n",
+        );
+        assert!(!is_x11_window_maximized(overlay));
+
+        let hub = concat!(
+            "_NET_WM_STATE(ATOM) = _NET_WM_STATE_MAXIMIZED_HORZ, _NET_WM_STATE_MAXIMIZED_VERT\n",
+            "WM_CLASS(STRING) = \"kurobar\", \"Kurobar\"\n",
+            "WM_NAME(STRING) = \"KuroBar\"\n",
+        );
+        assert!(is_x11_window_maximized(hub));
+
+        let hub_fs = concat!(
+            "_NET_WM_STATE(ATOM) = _NET_WM_STATE_FULLSCREEN\n",
+            "WM_CLASS(STRING) = \"kurobar\", \"Kurobar\"\n",
+            "WM_NAME(STRING) = \"KuroBar\"\n",
+        );
+        assert!(is_x11_window_fullscreen(hub_fs));
+        assert!(!is_x11_window_maximized(hub_fs));
+    }
+
+    #[test]
+    fn hyprland_maximized_ignores_overlay_but_detects_hub() {
+        let overlay = r#"{"class":"kurobar","title":"kurobar","fullscreen":1}"#;
+        assert_eq!(parse_hyprland_window_state(overlay), (false, false));
+
+        let hub = r#"{"class":"kurobar","title":"KuroBar","fullscreen":1}"#;
+        assert_eq!(parse_hyprland_window_state(hub), (false, true));
     }
 }

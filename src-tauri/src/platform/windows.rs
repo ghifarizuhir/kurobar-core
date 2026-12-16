@@ -21,7 +21,8 @@ use windows::Win32::System::Com::{
 use windows::Win32::System::Power::{GetSystemPowerStatus, SYSTEM_POWER_STATUS};
 use windows::Win32::UI::Input::KeyboardAndMouse::{GetKeyState, VK_CAPITAL};
 use windows::Win32::UI::WindowsAndMessaging::{
-    GetClassNameW, GetForegroundWindow, GetWindowRect, GetWindowThreadProcessId, IsZoomed,
+    GetClassNameW, GetForegroundWindow, GetWindowRect, GetWindowTextW, GetWindowThreadProcessId,
+    IsZoomed,
 };
 
 pub struct WindowsProvider;
@@ -224,7 +225,18 @@ fn read_window_state() -> (bool, bool) {
         let mut pid = 0u32;
         GetWindowThreadProcessId(hwnd, Some(&mut pid));
         if pid == std::process::id() {
-            return (false, false);
+            let mut title_buf = [0u16; 64];
+            let title_len = GetWindowTextW(hwnd, &mut title_buf);
+            let title = if title_len > 0 {
+                String::from_utf16_lossy(&title_buf[..title_len as usize])
+            } else {
+                String::new()
+            };
+            // Only the Hub window ("KuroBar") should count as a maximized/fullscreen app;
+            // the overlay ("kurobar") and capture ("capture") windows must be ignored.
+            if title != "KuroBar" {
+                return (false, false);
+            }
         }
         let mut class_buf = [0u16; 64];
         let len = GetClassNameW(hwnd, &mut class_buf);
