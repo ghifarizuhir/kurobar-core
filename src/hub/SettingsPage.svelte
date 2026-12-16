@@ -1,21 +1,16 @@
 <script lang="ts">
   import { onMount } from "svelte";
   import { defaultPomodoroConfig } from "kurobar-ui";
-  import { Badge } from "$lib/components/ui/badge/index.js";
   import { Button } from "$lib/components/ui/button/index.js";
-  import * as Card from "$lib/components/ui/card/index.js";
-  import * as Field from "$lib/components/ui/field/index.js";
-  import { Input } from "$lib/components/ui/input/index.js";
-  import { Separator } from "$lib/components/ui/separator/index.js";
   import { Switch } from "$lib/components/ui/switch/index.js";
-  import * as ToggleGroup from "$lib/components/ui/toggle-group/index.js";
+  import { cn } from "$lib/utils.js";
   import {
     clearCrashReports,
     fetchCrashReports,
     fetchPomodoroConfig,
     fetchSettings,
     persistPomodoroConfig,
-    persistSettings
+    persistSettings,
   } from "./api";
   import type { CrashReportView, PomodoroConfig } from "./types";
 
@@ -132,325 +127,317 @@
   function reset() {
     theme = "classic";
     autostart = false;
+    minimizeFullscreen = false;
     alerts = true;
     keyInput = "";
     pomodoroConfig = defaultPomodoroConfig();
   }
 </script>
 
-<div class="mb-4">
-  <h1 class="m-0 text-2xl font-semibold tracking-[-0.02em]">Settings</h1>
-  <p class="mt-1 text-[13px] text-muted-foreground">These settings apply to the notch and the Hub.</p>
+<div class="mb-5">
+  <h1 class="m-0 text-[26px] font-bold tracking-[-0.025em] text-[#FAFAFA]">Settings</h1>
+  <p class="mt-1 text-[13px] text-[#A1A1AA]">
+    These settings apply immediately to both the desktop Notch and Hub.
+  </p>
 </div>
 
 {#if error}
-  <p class="mb-3 text-xs text-destructive">{error}</p>
+  <p class="mb-4 text-xs text-destructive">{error}</p>
 {/if}
 
 {#if loading}
-  <div class="py-6 text-center text-xs text-muted-foreground">Loading settings…</div>
+  <div class="py-8 text-center text-xs text-[#71717A]">Loading settings…</div>
 {:else}
   <div class="flex flex-col gap-4">
-    <Card.Root class="gap-0 py-0">
-      <Card.Header class="px-3.5 py-2.5">
-        <Card.Title class="text-[11px] font-normal text-muted-foreground">APPEARANCE</Card.Title>
-      </Card.Header>
-      <Separator />
-      <Card.Content class="gap-0 px-0">
-        <Field.Field orientation="horizontal" class="gap-4 px-3.5 py-3">
-          <Field.Content class="gap-0.5">
-            <Field.Label class="text-[13px] leading-snug font-normal">Theme</Field.Label>
-            <Field.Description class="text-[11px] leading-snug text-muted-foreground">
-              Choose how the notch looks.
-            </Field.Description>
-          </Field.Content>
-          <ToggleGroup.Root
-            type="single"
-            value={theme}
-            onValueChange={(value) => {
-              if (value === "classic" || value === "instrument") theme = value;
-            }}
-            variant="outline"
-            size="sm"
-            aria-label="Theme"
-          >
-            <ToggleGroup.Item value="classic" class="h-7 px-2.5 text-xs">Classic</ToggleGroup.Item>
-            <ToggleGroup.Item value="instrument" class="h-7 px-2.5 text-xs">
-              Instrument
-            </ToggleGroup.Item>
-          </ToggleGroup.Root>
-        </Field.Field>
-      </Card.Content>
-    </Card.Root>
+    <!-- Notch Live Preview -->
+    <div class="rounded-[16px] border border-[#27272A] bg-[#111113] p-4">
+      <div class="flex items-center justify-between">
+        <span class="text-[11px] font-semibold tracking-[0.06em] text-[#71717A] uppercase">
+          Notch Live Preview
+        </span>
+        <span class="text-[12px] text-[#A1A1AA]">
+          {theme === "classic" ? "Classic Theme" : "Instrument Theme"}
+        </span>
+      </div>
 
-    <Card.Root class="gap-0 py-0">
-      <Card.Header class="px-3.5 py-2.5">
-        <Card.Title class="text-[11px] font-normal text-muted-foreground">BEHAVIOR</Card.Title>
-      </Card.Header>
-      <Separator />
-      <Card.Content class="gap-0 px-0">
-        <Field.Field orientation="horizontal" class="gap-4 px-3.5 py-3">
-          <Field.Content class="gap-0.5">
-            <Field.Label for="setting-autostart" class="text-[13px] leading-snug font-normal">
-              Start at sign-in
-            </Field.Label>
-            <Field.Description class="text-[11px] leading-snug text-muted-foreground">
-              Open KuroBar automatically when you sign in.
-            </Field.Description>
-          </Field.Content>
-          <Switch id="setting-autostart" bind:checked={autostart} />
-        </Field.Field>
-        <Separator />
-        <Field.Field
-          orientation="horizontal"
-          class="gap-4 px-3.5 py-3"
+      <div class="mt-4 mb-1 flex justify-center">
+        <div
+          class={cn(
+            "flex h-[50px] w-full max-w-[380px] items-center justify-between gap-3 rounded-full border px-4 transition-colors",
+            theme === "classic"
+              ? "border-[#27272A] bg-[#000000]"
+              : "border-[#3F3F46] bg-[#141418]",
+          )}
         >
-          <Field.Content class="gap-0.5">
-            <Field.Label for="setting-minimize-idle" class="text-[13px] leading-snug font-normal">
-              Minimize when maximized
-            </Field.Label>
-            <Field.Description class="text-[11px] leading-snug text-muted-foreground">
-              Shrink the notch to a slim bar when the active window is maximized.
-            </Field.Description>
-          </Field.Content>
-          <Switch id="setting-minimize-idle" bind:checked={minimizeFullscreen} />
-        </Field.Field>
-      </Card.Content>
-    </Card.Root>
-
-    <Card.Root class="gap-0 py-0">
-      <Card.Header class="px-3.5 py-2.5">
-        <Card.Title class="text-[11px] font-normal text-muted-foreground">POMODORO</Card.Title>
-      </Card.Header>
-      <Separator />
-      <Card.Content class="gap-0 px-0">
-        <Field.Field orientation="horizontal" class="gap-4 px-3.5 py-3">
-          <Field.Content class="gap-0.5">
-            <Field.Label for="setting-pomodoro-task" class="text-[13px] leading-snug font-normal">
-              Task label
-            </Field.Label>
-            <Field.Description class="text-[11px] leading-snug text-muted-foreground">
-              Shown next to the phase indicator on the notch.
-            </Field.Description>
-          </Field.Content>
-          <Input
-            id="setting-pomodoro-task"
-            class="h-8 w-[170px]"
-            maxlength={40}
-            bind:value={pomodoroConfig.task_label}
-          />
-        </Field.Field>
-
-        <Separator />
-        <Field.Field orientation="horizontal" class="gap-4 px-3.5 py-3">
-          <Field.Content class="gap-0.5">
-            <Field.Label class="text-[13px] leading-snug font-normal">Focus duration</Field.Label>
-            <Field.Description class="text-[11px] leading-snug text-muted-foreground">
-              Default focus session length.
-            </Field.Description>
-          </Field.Content>
-          <ToggleGroup.Root
-            type="single"
-            value={String(pomodoroConfig.focus_mins)}
-            onValueChange={(value) => {
-              const next = Number(value);
-              if (next === 15 || next === 25 || next === 45 || next === 60) {
-                pomodoroConfig.focus_mins = next;
-              }
-            }}
-            variant="outline"
-            size="sm"
-            aria-label="Pomodoro focus duration"
-          >
-            <ToggleGroup.Item value="15" class="h-7 px-2 text-xs">15m</ToggleGroup.Item>
-            <ToggleGroup.Item value="25" class="h-7 px-2 text-xs">25m</ToggleGroup.Item>
-            <ToggleGroup.Item value="45" class="h-7 px-2 text-xs">45m</ToggleGroup.Item>
-            <ToggleGroup.Item value="60" class="h-7 px-2 text-xs">60m</ToggleGroup.Item>
-          </ToggleGroup.Root>
-        </Field.Field>
-
-        <Separator />
-        <Field.Field orientation="horizontal" class="gap-4 px-3.5 py-3">
-          <Field.Content class="gap-0.5">
-            <Field.Label class="text-[13px] leading-snug font-normal">Short break</Field.Label>
-            <Field.Description class="text-[11px] leading-snug text-muted-foreground">
-              Break duration between focus sessions.
-            </Field.Description>
-          </Field.Content>
-          <ToggleGroup.Root
-            type="single"
-            value={String(pomodoroConfig.short_break_mins)}
-            onValueChange={(value) => {
-              const next = Number(value);
-              if (next === 5 || next === 10 || next === 15) {
-                pomodoroConfig.short_break_mins = next;
-              }
-            }}
-            variant="outline"
-            size="sm"
-            aria-label="Pomodoro short break duration"
-          >
-            <ToggleGroup.Item value="5" class="h-7 px-2 text-xs">5m</ToggleGroup.Item>
-            <ToggleGroup.Item value="10" class="h-7 px-2 text-xs">10m</ToggleGroup.Item>
-            <ToggleGroup.Item value="15" class="h-7 px-2 text-xs">15m</ToggleGroup.Item>
-          </ToggleGroup.Root>
-        </Field.Field>
-
-        <Separator />
-        <Field.Field orientation="horizontal" class="gap-4 px-3.5 py-3">
-          <Field.Content class="gap-0.5">
-            <Field.Label class="text-[13px] leading-snug font-normal">Long break</Field.Label>
-            <Field.Description class="text-[11px] leading-snug text-muted-foreground">
-              Rest after completing a full cycle of {pomodoroConfig.sessions_before_long} sessions.
-            </Field.Description>
-          </Field.Content>
-          <ToggleGroup.Root
-            type="single"
-            value={String(pomodoroConfig.long_break_mins)}
-            onValueChange={(value) => {
-              const next = Number(value);
-              if (next === 15 || next === 20 || next === 30) {
-                pomodoroConfig.long_break_mins = next;
-              }
-            }}
-            variant="outline"
-            size="sm"
-            aria-label="Pomodoro long break duration"
-          >
-            <ToggleGroup.Item value="15" class="h-7 px-2 text-xs">15m</ToggleGroup.Item>
-            <ToggleGroup.Item value="20" class="h-7 px-2 text-xs">20m</ToggleGroup.Item>
-            <ToggleGroup.Item value="30" class="h-7 px-2 text-xs">30m</ToggleGroup.Item>
-          </ToggleGroup.Root>
-        </Field.Field>
-      </Card.Content>
-    </Card.Root>
-
-    <Card.Root class="gap-0 py-0">
-      <Card.Header class="px-3.5 py-2.5">
-        <Card.Title class="text-[11px] font-normal text-muted-foreground">AI</Card.Title>
-      </Card.Header>
-      <Separator />
-      <Card.Content class="gap-0 px-0">
-        <Field.Field orientation="horizontal" class="gap-4 px-3.5 py-3">
-          <Field.Content class="gap-0.5">
-            <Field.Label class="text-[13px] leading-snug font-normal">Routing mode</Field.Label>
-            <Field.Description class="text-[11px] leading-snug text-muted-foreground">
-              Uses local rules first and the AI model only when needed.
-            </Field.Description>
-          </Field.Content>
-          <Badge
-            variant="outline"
-            class="border-success/30 bg-success/15 px-2 text-[11px] font-semibold tracking-wide text-success"
-          >
-            Local
-          </Badge>
-        </Field.Field>
-        <Separator />
-        <Field.Field orientation="horizontal" class="gap-4 px-3.5 py-3">
-          <Field.Content class="gap-0.5">
-            <Field.Label for="setting-alerts" class="text-[13px] leading-snug font-normal">
-              Quota alerts
-            </Field.Label>
-            <Field.Description class="text-[11px] leading-snug text-muted-foreground">
-              Show a warning when an AI usage limit is almost reached.
-            </Field.Description>
-          </Field.Content>
-          <Switch id="setting-alerts" bind:checked={alerts} />
-        </Field.Field>
-        <Separator />
-        <Field.Field orientation="horizontal" class="gap-4 px-3.5 py-3">
-          <Field.Content class="gap-0.5">
-            <Field.Label for="setting-openrouter-key" class="text-[13px] leading-snug font-normal">
-              OpenRouter key
-            </Field.Label>
-            <Field.Description class="text-[11px] leading-snug text-muted-foreground">
-              {maskedKey ? `Saved (${maskedKey})` : "Optional. Used for AI replies when needed."}
-            </Field.Description>
-          </Field.Content>
-          <div class="min-w-0 flex-1 max-w-[420px]">
-            <Input
-              id="setting-openrouter-key"
-              type="password"
-              bind:value={keyInput}
-              placeholder="Paste your API key"
-            />
+          <div class="flex min-w-0 items-center gap-2">
+            <span class="size-2 shrink-0 rounded-full bg-[#F59E0B]"></span>
+            <span class="text-[11px] font-bold tracking-[0.06em] text-[#F59E0B] uppercase">
+              Focus
+            </span>
+            <span class="text-[#52525B]">·</span>
+            <span class="truncate text-[13px] font-medium text-[#FAFAFA]">
+              {pomodoroConfig.task_label.trim() || "Focus"}
+            </span>
           </div>
-        </Field.Field>
-      </Card.Content>
-    </Card.Root>
-
-    <Card.Root class="gap-0 py-0">
-      <Card.Header class="px-3.5 py-2.5">
-        <Card.Title class="text-[11px] font-normal text-muted-foreground">DIAGNOSTICS</Card.Title>
-      </Card.Header>
-      <Separator />
-      <Card.Content class="gap-0 px-0">
-        <Field.Field orientation="horizontal" class="gap-4 px-3.5 py-3">
-          <Field.Content class="gap-0.5">
-            <Field.Label class="text-[13px] leading-snug font-normal">Crash reports</Field.Label>
-            <Field.Description class="text-[11px] leading-snug text-muted-foreground">
-              {reports.length === 0
-                ? "No crashes recorded. Reports stay on this device."
-                : `${reports.length} report${reports.length === 1 ? "" : "s"} on this device · latest ${reportTime(reports[0].created_at)}`}
-            </Field.Description>
-          </Field.Content>
-          <Badge
-            variant="outline"
-            class={reports.length > 0
-              ? "border-warning/30 bg-warning/15 px-2 text-[11px] font-semibold tracking-wide text-warning"
-              : "border-border bg-secondary px-2 text-[11px] font-semibold tracking-wide text-muted-foreground"}
-          >
-            {reports.length}
-          </Badge>
-        </Field.Field>
-        <Separator />
-        <Field.Field orientation="horizontal" class="gap-4 px-3.5 py-3">
-          <Field.Content class="gap-0.5">
-            <Field.Label class="text-[13px] leading-snug font-normal">Privacy</Field.Label>
-            <Field.Description class="text-[11px] leading-snug text-muted-foreground">
-              Reports include error details, app version, and platform. Nothing is
-              uploaded. Review a report before sharing it.
-            </Field.Description>
-          </Field.Content>
-          <div class="flex shrink-0 items-center gap-2">
-            <Button
-              variant="outline"
-              size="sm"
-              class="text-xs"
-              disabled={reports.length === 0}
-              onclick={() => void copyLatestReport()}
-            >
-              Copy latest report
-            </Button>
-            <Button
-              variant="outline"
-              size="sm"
-              class="text-xs"
-              disabled={reports.length === 0}
-              onclick={() => void clearReports()}
-            >
-              Clear reports
-            </Button>
+          <div class="flex shrink-0 items-center gap-2.5">
+            <span class="font-mono text-[14px] font-semibold text-[#FAFAFA] tabular-nums">
+              {String(pomodoroConfig.focus_mins).padStart(2, "0")}:00
+            </span>
+            <span class="rounded-full bg-[#FAFAFA] px-3 py-1 text-[11px] font-semibold text-[#09090B]">
+              Pause
+            </span>
           </div>
-        </Field.Field>
-        {#if diagnosticsMessage}
-          <Separator />
-          <p class="px-3.5 py-2.5 text-[11px] text-success">{diagnosticsMessage}</p>
-        {/if}
-      </Card.Content>
-    </Card.Root>
+        </div>
+      </div>
+    </div>
+
+    <!-- General & Notch -->
+    <div class="divide-y divide-[#1F1F23] rounded-[16px] border border-[#27272A] bg-[#111113]">
+      <div class="flex items-center justify-between gap-4 px-4 py-3.5">
+        <div>
+          <div class="text-[14px] font-medium text-[#FAFAFA]">Theme</div>
+          <div class="mt-0.5 text-[12px] text-[#A1A1AA]">
+            Choose how the desktop notch surface looks.
+          </div>
+        </div>
+        <div class="flex items-center gap-1 rounded-full border border-[#27272A] bg-[#141417] p-1">
+          <button
+            type="button"
+            class={cn(
+              "h-8 rounded-full px-3.5 text-[12px] font-semibold transition-colors",
+              theme === "classic"
+                ? "bg-[#FAFAFA] text-[#09090B]"
+                : "text-[#A1A1AA] hover:text-[#FAFAFA]",
+            )}
+            onclick={() => (theme = "classic")}
+          >
+            Classic
+          </button>
+          <button
+            type="button"
+            class={cn(
+              "h-8 rounded-full px-3.5 text-[12px] font-semibold transition-colors",
+              theme === "instrument"
+                ? "bg-[#FAFAFA] text-[#09090B]"
+                : "text-[#A1A1AA] hover:text-[#FAFAFA]",
+            )}
+            onclick={() => (theme = "instrument")}
+          >
+            Instrument
+          </button>
+        </div>
+      </div>
+
+      <div class="flex items-center justify-between gap-4 px-4 py-3.5">
+        <div>
+          <label for="setting-autostart" class="text-[14px] font-medium text-[#FAFAFA]">
+            Start at sign-in
+          </label>
+          <div class="mt-0.5 text-[12px] text-[#A1A1AA]">
+            Launch KuroBar automatically on sign-in.
+          </div>
+        </div>
+        <Switch id="setting-autostart" bind:checked={autostart} />
+      </div>
+
+      <div class="flex items-center justify-between gap-4 px-4 py-3.5">
+        <div>
+          <label for="setting-minimize-idle" class="text-[14px] font-medium text-[#FAFAFA]">
+            Minimize when maximized
+          </label>
+          <div class="mt-0.5 text-[12px] text-[#A1A1AA]">
+            Shrink the notch when the active window is maximized.
+          </div>
+        </div>
+        <Switch id="setting-minimize-idle" bind:checked={minimizeFullscreen} />
+      </div>
+    </div>
+
+    <!-- Pomodoro -->
+    <div class="divide-y divide-[#1F1F23] rounded-[16px] border border-[#27272A] bg-[#111113]">
+      <div class="flex items-center justify-between gap-4 px-4 py-3.5">
+        <div>
+          <label for="setting-pomodoro-task" class="text-[14px] font-medium text-[#FAFAFA]">
+            Task label
+          </label>
+          <div class="mt-0.5 text-[12px] text-[#A1A1AA]">
+            Shown next to the phase indicator on the notch.
+          </div>
+        </div>
+        <input
+          id="setting-pomodoro-task"
+          type="text"
+          maxlength={40}
+          bind:value={pomodoroConfig.task_label}
+          class="h-9 w-[180px] rounded-full border border-[#27272A] bg-[#141417] px-4 text-[13px] text-[#FAFAFA] focus:border-[#3F3F46] focus:outline-none"
+        />
+      </div>
+
+      <div class="flex items-center justify-between gap-4 px-4 py-3.5">
+        <div>
+          <div class="text-[14px] font-medium text-[#FAFAFA]">Focus duration</div>
+          <div class="mt-0.5 text-[12px] text-[#A1A1AA]">Default focus session length.</div>
+        </div>
+        <div class="flex items-center gap-1 rounded-full border border-[#27272A] bg-[#141417] p-1">
+          {#each [15, 25, 45, 60] as mins (mins)}
+            <button
+              type="button"
+              class={cn(
+                "h-8 rounded-full px-3 text-[12px] font-semibold transition-colors",
+                pomodoroConfig.focus_mins === mins
+                  ? "bg-[#FAFAFA] text-[#09090B]"
+                  : "text-[#A1A1AA] hover:text-[#FAFAFA]",
+              )}
+              onclick={() => (pomodoroConfig.focus_mins = mins)}
+            >
+              {mins}m
+            </button>
+          {/each}
+        </div>
+      </div>
+
+      <div class="flex items-center justify-between gap-4 px-4 py-3.5">
+        <div>
+          <div class="text-[14px] font-medium text-[#FAFAFA]">Short break</div>
+          <div class="mt-0.5 text-[12px] text-[#A1A1AA]">
+            Break duration between focus sessions.
+          </div>
+        </div>
+        <div class="flex items-center gap-1 rounded-full border border-[#27272A] bg-[#141417] p-1">
+          {#each [5, 10, 15] as mins (mins)}
+            <button
+              type="button"
+              class={cn(
+                "h-8 rounded-full px-3 text-[12px] font-semibold transition-colors",
+                pomodoroConfig.short_break_mins === mins
+                  ? "bg-[#FAFAFA] text-[#09090B]"
+                  : "text-[#A1A1AA] hover:text-[#FAFAFA]",
+              )}
+              onclick={() => (pomodoroConfig.short_break_mins = mins)}
+            >
+              {mins}m
+            </button>
+          {/each}
+        </div>
+      </div>
+
+      <div class="flex items-center justify-between gap-4 px-4 py-3.5">
+        <div>
+          <div class="text-[14px] font-medium text-[#FAFAFA]">Long break</div>
+          <div class="mt-0.5 text-[12px] text-[#A1A1AA]">
+            Rest after completing {pomodoroConfig.sessions_before_long} focus sessions.
+          </div>
+        </div>
+        <div class="flex items-center gap-1 rounded-full border border-[#27272A] bg-[#141417] p-1">
+          {#each [15, 20, 30] as mins (mins)}
+            <button
+              type="button"
+              class={cn(
+                "h-8 rounded-full px-3 text-[12px] font-semibold transition-colors",
+                pomodoroConfig.long_break_mins === mins
+                  ? "bg-[#FAFAFA] text-[#09090B]"
+                  : "text-[#A1A1AA] hover:text-[#FAFAFA]",
+              )}
+              onclick={() => (pomodoroConfig.long_break_mins = mins)}
+            >
+              {mins}m
+            </button>
+          {/each}
+        </div>
+      </div>
+    </div>
+
+    <!-- AI & Diagnostics -->
+    <div class="divide-y divide-[#1F1F23] rounded-[16px] border border-[#27272A] bg-[#111113]">
+      <div class="flex items-center justify-between gap-4 px-4 py-3.5">
+        <div>
+          <label for="setting-alerts" class="text-[14px] font-medium text-[#FAFAFA]">
+            AI quota alerts
+          </label>
+          <div class="mt-0.5 text-[12px] text-[#A1A1AA]">
+            Show a warning when an AI usage limit is almost reached.
+          </div>
+        </div>
+        <Switch id="setting-alerts" bind:checked={alerts} />
+      </div>
+
+      <div class="flex items-center justify-between gap-4 px-4 py-3.5">
+        <div>
+          <label for="setting-openrouter-key" class="text-[14px] font-medium text-[#FAFAFA]">
+            OpenRouter key
+          </label>
+          <div class="mt-0.5 text-[12px] text-[#A1A1AA]">
+            {maskedKey ? `Saved (${maskedKey})` : "Optional. Used for AI replies when needed."}
+          </div>
+        </div>
+        <input
+          id="setting-openrouter-key"
+          type="password"
+          bind:value={keyInput}
+          placeholder="Paste your API key"
+          class="h-9 w-[240px] rounded-full border border-[#27272A] bg-[#141417] px-4 text-[13px] text-[#FAFAFA] placeholder:text-[#71717A] focus:border-[#3F3F46] focus:outline-none"
+        />
+      </div>
+
+      <div class="flex flex-wrap items-center justify-between gap-4 px-4 py-3.5">
+        <div>
+          <div class="flex items-center gap-2 text-[14px] font-medium text-[#FAFAFA]">
+            <span>Crash reports</span>
+            <span class="rounded-full border border-[#27272A] bg-[#18181B] px-2 py-0.5 text-[11px] font-medium text-[#A1A1AA]">
+              {reports.length}
+            </span>
+          </div>
+          <div class="mt-0.5 text-[12px] text-[#A1A1AA]">
+            {reports.length === 0
+              ? "No crashes recorded. Reports stay local on this device."
+              : `Latest report: ${reportTime(reports[0].created_at)}`}
+          </div>
+          {#if diagnosticsMessage}
+            <div class="mt-1 text-[11px] text-[#10B981]">{diagnosticsMessage}</div>
+          {/if}
+        </div>
+        <div class="flex items-center gap-2">
+          <Button
+            variant="outline"
+            class="h-8 rounded-full border-[#27272A] bg-[#1C1C20] px-3.5 text-[12px] font-medium text-[#FAFAFA] hover:bg-[#27272A]"
+            disabled={reports.length === 0}
+            onclick={() => void copyLatestReport()}
+          >
+            Copy latest
+          </Button>
+          <Button
+            variant="outline"
+            class="h-8 rounded-full border-[#27272A] bg-[#1C1C20] px-3.5 text-[12px] font-medium text-[#FAFAFA] hover:bg-[#27272A]"
+            disabled={reports.length === 0}
+            onclick={() => void clearReports()}
+          >
+            Clear
+          </Button>
+        </div>
+      </div>
+    </div>
   </div>
 
-  <div class="mt-4 flex items-center justify-between gap-3">
+  <div class="mt-5 flex items-center justify-between gap-3">
     <div>
-      {#if saved}<span class="text-xs text-success">Saved</span>{/if}
+      {#if saved}
+        <span class="text-[12px] font-medium text-[#10B981]">Settings saved</span>
+      {/if}
     </div>
     <div class="flex items-center gap-2">
-      <Button variant="outline" size="sm" class="text-xs" onclick={reset}>
+      <Button
+        variant="outline"
+        class="h-9 rounded-full border-[#27272A] bg-[#1C1C20] px-4 text-[12px] font-medium text-[#FAFAFA] hover:bg-[#27272A]"
+        onclick={reset}
+      >
         Reset to defaults
       </Button>
-      <Button size="sm" class="text-xs font-semibold" disabled={busy} onclick={() => void apply()}>
-        {busy ? "Applying…" : "Apply"}
+      <Button
+        class="h-9 rounded-full bg-[#FAFAFA] px-5 text-[12px] font-semibold text-[#09090B] hover:bg-white"
+        disabled={busy}
+        onclick={() => void apply()}
+      >
+        {busy ? "Applying…" : "Apply Changes"}
       </Button>
     </div>
   </div>

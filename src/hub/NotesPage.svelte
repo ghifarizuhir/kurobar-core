@@ -1,11 +1,7 @@
 <script lang="ts">
   import { onMount } from "svelte";
-  import { Icon, safeListen } from "kurobar-ui";
-  import { Badge } from "$lib/components/ui/badge/index.js";
+  import { safeListen } from "kurobar-ui";
   import { Button } from "$lib/components/ui/button/index.js";
-  import * as Card from "$lib/components/ui/card/index.js";
-  import { Input } from "$lib/components/ui/input/index.js";
-  import { Textarea } from "$lib/components/ui/textarea/index.js";
   import { cn } from "$lib/utils.js";
   import type { HubNoteItem } from "./types";
   import { createNote, fetchNotes, formatRelTime, removeNote, renameNote } from "./api";
@@ -22,13 +18,33 @@
 
   let filtered = $derived(
     notes.filter((note) =>
-      note.content.toLowerCase().includes(query.trim().toLowerCase())
-    )
+      note.content.toLowerCase().includes(query.trim().toLowerCase()),
+    ),
   );
   let selected = $derived(notes.find((note) => note.id === selectedId) ?? null);
 
+  let activeWordCount = $derived.by(() => {
+    const text = editing ? draft : (selected?.content ?? "");
+    const trimmed = text.trim();
+    return trimmed ? trimmed.split(/\s+/).length : 0;
+  });
+
+  function notifyHubRefresh() {
+    window.dispatchEvent(new CustomEvent("kurobar:hub-refresh"));
+  }
+
   function firstLine(text: string): string {
     return text.split("\n")[0]?.slice(0, 72) || "Untitled";
+  }
+
+  function bodyPreview(text: string): string {
+    const lines = text.split("\n").slice(1).join(" ").trim();
+    return lines || "No additional text";
+  }
+
+  function noteBody(text: string): string {
+    const idx = text.indexOf("\n");
+    return idx === -1 ? "" : text.slice(idx + 1).replace(/^\n+/, "");
   }
 
   async function load(preserve?: number | null) {
@@ -107,6 +123,7 @@
         await renameNote(selected.id, value);
         await load(selected.id);
       }
+      notifyHubRefresh();
     } catch (err) {
       error = err instanceof Error ? err.message : String(err);
     }
@@ -118,6 +135,7 @@
       await removeNote(selected.id);
       selectedId = null;
       await load(null);
+      notifyHubRefresh();
     } catch (err) {
       error = err instanceof Error ? err.message : String(err);
     }
@@ -129,138 +147,187 @@
     try {
       await navigator.clipboard.writeText(text);
       copied = true;
-      setTimeout(() => (copied = false), 1200);
+      setTimeout(() => (copied = false), 1400);
     } catch {
       error = "Couldn't copy the note. Check clipboard permissions and try again.";
     }
   }
 </script>
 
-<div class="mb-4 flex items-start justify-between gap-4">
-  <div>
-    <h1 class="m-0 text-2xl font-semibold tracking-[-0.02em]">Notes</h1>
-    <p class="mt-1 text-[11px] text-muted-foreground">
-      {notes.length} note{notes.length === 1 ? "" : "s"} · recently updated first
-    </p>
-  </div>
-  <div class="flex items-center gap-2">
-    {#if copied}<span class="text-xs text-success">Copied</span>{/if}
-    <Button variant="outline" size="sm" class="text-xs [&_svg]:size-3!" onclick={startNew}>
-      <Icon name="plus" size={12} /> New note
-    </Button>
-  </div>
-</div>
-
-{#if error}
-  <p class="mb-3 text-xs text-destructive">{error}</p>
-{/if}
-
 {#if loading}
-  <div class="py-6 text-center text-xs text-muted-foreground">Loading notes…</div>
+  <div class="flex h-full items-center justify-center text-xs text-[#71717A]">Loading notes…</div>
 {:else}
-  <div class="grid grid-cols-[292px_minmax(0,1fr)] items-start gap-4">
-    <Card.Root class="gap-0 overflow-hidden bg-background py-0">
-      <div class="border-b border-border p-2.5">
-        <Input
-          bind:value={query}
-          class="h-8 text-xs"
-          placeholder="Search notes"
-          aria-label="Search notes"
-        />
+  <div class="flex h-full bg-[#09090B]">
+    <div class="flex w-[272px] shrink-0 flex-col border-r border-[#1F1F23] bg-[#0B0B0D] p-4">
+      <div class="flex items-start justify-between gap-2">
+        <div>
+          <h1 class="m-0 text-[22px] font-bold tracking-[-0.02em] text-[#FAFAFA]">Notes</h1>
+          <p class="mt-0.5 text-[12px] text-[#71717A]">
+            {notes.length} note{notes.length === 1 ? "" : "s"} · newest first
+          </p>
+        </div>
+        <Button
+          type="button"
+          class="h-8 rounded-full bg-[#FAFAFA] px-3.5 text-[12px] font-semibold text-[#09090B] hover:bg-white"
+          onclick={startNew}
+        >
+          + New
+        </Button>
       </div>
+
+      <input
+        bind:value={query}
+        type="search"
+        class="mt-3 h-9 w-full rounded-full border border-[#27272A] bg-[#141417] px-3.5 text-[12px] text-[#FAFAFA] placeholder:text-[#71717A] focus:border-[#3F3F46] focus:outline-none"
+        placeholder="Search notes..."
+        aria-label="Search notes"
+      />
+
       {#if filtered.length === 0}
-        <div class="px-3.5 py-6 text-center text-xs text-muted-foreground">
+        <div class="py-8 text-center text-[12px] text-[#71717A]">
           {notes.length === 0 ? "No notes yet." : "No matching notes."}
         </div>
       {:else}
-        <div class="flex flex-col">
+        <div class="mt-3 flex-1 space-y-1.5 overflow-y-auto pr-0.5">
           {#each filtered as note (note.id)}
             <button
               type="button"
               class={cn(
-                "block w-full border-t border-border px-3 py-2.5 text-left first:border-t-0",
-                note.id === selectedId && !composing ? "bg-secondary" : "hover:bg-card",
+                "block w-full rounded-[12px] border p-3 text-left transition-colors",
+                note.id === selectedId && !composing
+                  ? "border-[#3F3F46] bg-[#18181B]"
+                  : "border-transparent hover:bg-[#141417]",
               )}
               onclick={() => select(note)}
             >
-              <div class="truncate text-xs font-semibold">{firstLine(note.content)}</div>
-              <div class="mt-0.5 text-[11px] text-muted-foreground">
+              <div class="truncate text-[13px] font-semibold text-[#FAFAFA]">
+                {firstLine(note.content)}
+              </div>
+              <div class="mt-0.5 truncate text-[12px] text-[#A1A1AA]">
+                {bodyPreview(note.content)}
+              </div>
+              <div class="mt-1 text-[11px] text-[#71717A]">
                 {formatRelTime(note.updated_at)}
               </div>
             </button>
           {/each}
         </div>
       {/if}
-    </Card.Root>
+    </div>
 
-    <Card.Root class="min-h-[360px] gap-3 bg-background px-3.5 py-3.5">
-      {#if editing}
-        <div class="flex items-center justify-between gap-2">
-          <span class="text-[11px] text-muted-foreground">
-            {composing ? "New note" : "Editing"}
+    <div class="flex min-w-0 flex-1 flex-col bg-[#09090B]">
+      <div class="flex h-13 shrink-0 items-center justify-between border-b border-[#1F1F23] px-6">
+        <div class="flex items-center gap-2 text-[12px] text-[#A1A1AA]">
+          <span
+            class={cn(
+              "size-1.5 rounded-full",
+              editing ? "bg-[#F59E0B]" : "bg-[#10B981]",
+            )}
+          ></span>
+          <span>
+            {#if composing}
+              New draft
+            {:else if editing}
+              Editing
+            {:else if copied}
+              Copied to clipboard
+            {:else if selected}
+              Saved
+            {:else}
+              No selection
+            {/if}
           </span>
-          <Badge
-            variant="outline"
-            class="border-border bg-secondary px-2 text-[11px] font-semibold tracking-wide text-muted-foreground"
-          >
-            Draft
-          </Badge>
         </div>
-        <Textarea
-          class="min-h-[220px] flex-1 resize-none text-[13px] leading-relaxed"
-          bind:value={draft}
-          placeholder="Write a note…"
-          aria-label="Note content"
-        ></Textarea>
-        <div class="flex justify-end gap-1.5">
-          <Button variant="outline" size="sm" class="h-7 px-2.5 text-xs" onclick={cancel}>
-            Cancel
-          </Button>
-          <Button size="sm" class="h-7 px-2.5 text-xs font-semibold" onclick={() => void save()}>
-            Save
-          </Button>
-        </div>
-      {:else if selected}
-        <div class="flex items-center justify-between gap-2">
-          <span class="text-[11px] text-muted-foreground">
-            Updated {formatRelTime(selected.updated_at)}
-          </span>
-          <div class="flex justify-end gap-1.5">
+
+        <div class="flex items-center gap-2">
+          {#if editing}
             <Button
               variant="outline"
-              size="sm"
-              class="h-7 px-2.5 text-xs [&_svg]:size-3!"
+              class="h-8 rounded-full border-[#27272A] bg-[#18181B] px-3.5 text-[12px] font-medium text-[#FAFAFA] hover:bg-[#27272A]"
+              onclick={cancel}
+            >
+              Cancel
+            </Button>
+            <Button
+              class="h-8 rounded-full bg-[#FAFAFA] px-4 text-[12px] font-semibold text-[#09090B] hover:bg-white"
+              onclick={() => void save()}
+            >
+              Save
+            </Button>
+          {:else if selected}
+            <Button
+              variant="outline"
+              class="h-8 rounded-full border-[#27272A] bg-[#18181B] px-3.5 text-[12px] font-medium text-[#FAFAFA] hover:bg-[#27272A]"
               onclick={() => void copy()}
             >
-              <Icon name="copy" size={11} /> Copy
+              {copied ? "Copied" : "Copy"}
             </Button>
-            <Button variant="outline" size="sm" class="h-7 px-2.5 text-xs" onclick={startEdit}>
+            <Button
+              variant="outline"
+              class="h-8 rounded-full border-[#27272A] bg-[#18181B] px-3.5 text-[12px] font-medium text-[#FAFAFA] hover:bg-[#27272A]"
+              onclick={startEdit}
+            >
               Edit
             </Button>
             <Button
               variant="outline"
-              size="sm"
-              class="h-7 px-2.5 text-xs"
+              class="h-8 rounded-full border-[#27272A] bg-[#18181B] px-3.5 text-[12px] font-medium text-[#FAFAFA] hover:bg-[#27272A]"
               onclick={() => void remove()}
             >
               Delete
             </Button>
-          </div>
+          {/if}
         </div>
-        <div class="flex-1 text-[13px] leading-[1.6] whitespace-pre-wrap">{selected.content}</div>
-      {:else}
-        <div class="flex flex-1 flex-col items-center justify-center px-3.5 py-6 text-center text-xs text-muted-foreground">
-          Select a note, or start a new one.<br />
-          <Button
-            variant="outline"
-            size="sm"
-            class="mt-2.5 h-7 px-2.5 text-xs [&_svg]:size-3!"
-            onclick={startNew}
-          >
-            <Icon name="plus" size={11} /> New note
-          </Button>
-        </div>
+      </div>
+
+      {#if error}
+        <p class="border-b border-[#1F1F23] bg-destructive/10 px-6 py-2 text-xs text-destructive">
+          {error}
+        </p>
       {/if}
-    </Card.Root>
+
+      <div class="min-h-0 flex-1 overflow-y-auto px-7 py-6">
+        {#if editing}
+          <textarea
+            class="h-full min-h-[320px] w-full resize-none bg-transparent text-[14px] leading-[1.65] text-[#FAFAFA] placeholder:text-[#71717A] focus:outline-none"
+            bind:value={draft}
+            placeholder="Write a note…"
+            aria-label="Note content"
+          ></textarea>
+        {:else if selected}
+          <h2 class="m-0 text-[22px] font-bold tracking-[-0.02em] text-[#FAFAFA]">
+            {firstLine(selected.content)}
+          </h2>
+          {#if noteBody(selected.content)}
+            <div class="mt-3 text-[14px] leading-[1.65] whitespace-pre-wrap text-[#D4D4D8]">
+              {noteBody(selected.content)}
+            </div>
+          {/if}
+        {:else}
+          <div class="flex h-full flex-col items-center justify-center text-center text-[13px] text-[#71717A]">
+            <p class="m-0">Select a note, or create a new one.</p>
+            <Button
+              class="mt-3 h-8 rounded-full bg-[#FAFAFA] px-4 text-[12px] font-semibold text-[#09090B] hover:bg-white"
+              onclick={startNew}
+            >
+              + New Note
+            </Button>
+          </div>
+        {/if}
+      </div>
+
+      <div class="flex h-10 shrink-0 items-center justify-between border-t border-[#1F1F23] px-6 text-[11px] text-[#71717A]">
+        <span>
+          {#if editing}
+            {composing ? "New note" : "Editing"}
+          {:else if selected}
+            Updated {formatRelTime(selected.updated_at)}
+          {:else}
+            —
+          {/if}
+        </span>
+        <span class="tabular-nums">{activeWordCount} {activeWordCount === 1 ? "word" : "words"}</span>
+      </div>
+    </div>
   </div>
 {/if}

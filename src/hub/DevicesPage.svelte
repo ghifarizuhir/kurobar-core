@@ -3,12 +3,7 @@
   import Trash2Icon from "@lucide/svelte/icons/trash-2";
   import { Icon, safeListen } from "kurobar-ui";
   import * as AlertDialog from "$lib/components/ui/alert-dialog/index.js";
-  import { Badge } from "$lib/components/ui/badge/index.js";
   import { Button } from "$lib/components/ui/button/index.js";
-  import * as Card from "$lib/components/ui/card/index.js";
-  import * as Field from "$lib/components/ui/field/index.js";
-  import { Input } from "$lib/components/ui/input/index.js";
-  import { Separator } from "$lib/components/ui/separator/index.js";
   import { cn } from "$lib/utils.js";
   import type {
     DeviceView,
@@ -186,7 +181,7 @@
     error = "";
     try {
       const result = await syncNow();
-      report = `Sync complete: ${result.pushed} uploaded, ${result.pulled} received, ${result.applied} updated.`;
+      report = `Synced: ${result.pushed} pushed, ${result.pulled} pulled, ${result.applied} applied.`;
       await load();
     } catch (err) {
       error = err instanceof Error ? err.message : String(err);
@@ -250,257 +245,250 @@
         return "Unencrypted file";
     }
   }
-
-  const badgeBase = "px-2 text-[11px] font-semibold tracking-wide";
-  const successBadge = `${badgeBase} border-success/30 bg-success/15 text-success`;
-  const mutedBadge = `${badgeBase} border-border bg-secondary text-muted-foreground`;
-  const warningBadge = `${badgeBase} border-warning/30 bg-warning/15 text-warning`;
 </script>
 
 {#snippet pairingCard(p: PairingStartView, ps: PairingStatusView | null)}
-  <Card.Root class="gap-0 py-0">
-    <Card.Header class="px-3.5 py-2.5">
-      <Card.Title class="text-[11px] font-normal text-muted-foreground">PAIR A NEW DEVICE</Card.Title>
-    </Card.Header>
-    <Separator />
-    <Card.Content class="px-3.5 py-3">
-      <div class="grid grid-cols-[236px_minmax(0,1fr)] items-start gap-[18px]">
-        <div class="grid size-[236px] place-items-center rounded-[14px] bg-white p-2.5 [&_svg]:size-full">
-          {@html p.qr_svg}
+  <div class="rounded-[16px] border border-[#27272A] bg-[#111113] p-4">
+    <div class="flex flex-col gap-5 sm:flex-row sm:items-center">
+      <div class="grid size-[148px] shrink-0 place-items-center rounded-[14px] bg-white p-2.5 [&_svg]:size-full">
+        {@html p.qr_svg}
+      </div>
+      <div class="min-w-0 flex-1">
+        <div class="text-[11px] font-semibold tracking-[0.06em] text-[#71717A] uppercase">
+          Pair a New Device
         </div>
-        <div class="flex min-w-0 flex-col gap-3">
-          <div class="flex flex-col gap-2">
-            <code class="rounded-md border border-border bg-background p-2.5 font-mono text-[11px] leading-relaxed break-all text-muted-foreground">{p.uri}</code>
+
+        {#if ps?.sas}
+          <div class="mt-1.5 font-mono text-[22px] font-bold tracking-[0.14em] text-[#FAFAFA]">
+            {ps.sas}
+          </div>
+        {:else}
+          <div class="mt-1.5 text-[16px] font-semibold text-[#FAFAFA]">
+            Scan QR or copy invite link
+          </div>
+        {/if}
+
+        <p class="mt-1 text-[12px] text-[#A1A1AA]">
+          Scan the QR code in KuroBar mobile or copy the encrypted pairing link.
+        </p>
+
+        <div class="mt-3 flex flex-wrap items-center gap-2">
+          <Button
+            class="h-9 rounded-full bg-[#FAFAFA] px-4 text-[12px] font-semibold text-[#09090B] hover:bg-white"
+            onclick={copyUri}
+          >
+            <Icon name={copied ? "check" : "copy"} size={12} />
+            {copied ? "Copied Link" : "Copy Invite Link"}
+          </Button>
+
+          {#if ps?.pending_device}
             <Button
               variant="outline"
-              size="sm"
-              class="h-7 self-start px-2.5 text-xs [&_svg]:size-3!"
-              onclick={copyUri}
+              class="h-9 rounded-full border-[#10B981]/40 bg-[#052E16]/50 px-4 text-[12px] font-semibold text-[#10B981] hover:bg-[#052E16]"
+              disabled={busy}
+              onclick={approve}
             >
-              <Icon name={copied ? "check" : "copy"} size={12} /> {copied ? "Copied" : "Copy"}
+              Approve {ps.pending_device.device_name}
             </Button>
-          </div>
-          {#if ps?.pending_device}
-            <div class="flex flex-col gap-2.5 rounded-xl border border-border bg-white/[0.03] p-3">
-              <div>
-                <div class="text-[13px] font-semibold">{ps.pending_device.device_name}</div>
-                <div class="mt-0.5 text-[11px] text-muted-foreground">
-                  {ps.pending_device.platform} · {shortId(ps.pending_device.device_id)}
-                </div>
-              </div>
-              {#if ps.sas}
-                <div class="flex items-center gap-2.5 text-[11px] text-muted-foreground">
-                  <span>Verification code</span>
-                  <strong class="font-mono text-[22px] tracking-[0.18em] text-foreground">{ps.sas}</strong>
-                </div>
-              {/if}
-              <Button size="sm" class="self-start text-xs" disabled={busy} onclick={approve}>
-                Approve device
-              </Button>
-            </div>
           {:else if ps?.status === "approved"}
-            <div>
-              <Badge variant="outline" class={successBadge}>Device approved</Badge>
-            </div>
-          {:else}
-            <p class="text-[11px] leading-snug text-muted-foreground">
-              Waiting for another device to scan the QR code or paste the pairing link…
-            </p>
+            <span class="rounded-full border border-[#10B981]/30 bg-[#052E16]/60 px-3 py-1 text-[11px] font-medium text-[#10B981]">
+              Device Approved
+            </span>
           {/if}
         </div>
       </div>
-    </Card.Content>
-  </Card.Root>
+    </div>
+  </div>
 {/snippet}
 
-<div class="mb-4">
-  <h1 class="m-0 text-2xl font-semibold tracking-[-0.02em]">Devices & Sync</h1>
-  <p class="mt-1 text-[13px] text-muted-foreground">
-    Pair your phone or another computer, check sync status, and manage device access. Your data stays encrypted end to end.
+<div class="mb-5">
+  <h1 class="m-0 text-[26px] font-bold tracking-[-0.025em] text-[#FAFAFA]">Devices & Sync</h1>
+  <p class="mt-1 text-[13px] text-[#A1A1AA]">
+    Pair your phone or another desktop to sync notes and reminders end-to-end encrypted.
   </p>
 </div>
 
 {#if error}
-  <p class="mb-3 text-xs text-destructive">{error}</p>
+  <p class="mb-4 text-xs text-destructive">{error}</p>
 {/if}
 
 {#if !status}
-  <div class="py-6 text-center text-xs text-muted-foreground">Loading sync state…</div>
+  <div class="py-8 text-center text-xs text-[#71717A]">Loading sync state…</div>
 {:else if !status.paired}
   <div class="flex flex-col gap-4">
-    <Card.Root class="gap-0 py-0">
-      <Card.Header class="px-3.5 py-2.5">
-        <Card.Title class="text-[11px] font-normal text-muted-foreground">CREATE A SPACE</Card.Title>
-      </Card.Header>
-      <Separator />
-      <Card.Content class="gap-2.5 px-3.5 py-3">
-        <Field.Field class="gap-1.5">
-          <Field.Label for="relay-url" class="text-[11px] leading-snug font-normal text-muted-foreground">
-            Relay URL
-          </Field.Label>
-          <Input id="relay-url" bind:value={relayUrl} spellcheck="false" />
-        </Field.Field>
-        <Button size="sm" class="self-start text-xs" disabled={busy} onclick={beginPairing}>
-          {busy ? "Creating…" : "Create space and pair"}
-        </Button>
-        <p class="text-[11px] leading-snug text-muted-foreground">
-          Enter the address of your self-hosted relay server. This device becomes the host, and you can pair a phone or another computer next.
+    <div class="flex items-center justify-between gap-4 rounded-[16px] border border-[#27272A] bg-[#111113] p-4">
+      <div class="min-w-0">
+        <div class="flex flex-wrap items-center gap-2">
+          <span class="inline-flex items-center gap-1.5 rounded-full border border-[#27272A] bg-[#18181B] px-2.5 py-0.5 text-[11px] font-medium text-[#A1A1AA]">
+            <span class="size-1.5 rounded-full bg-[#71717A]"></span>
+            Not Paired
+          </span>
+          <span class="rounded-full border border-[#27272A] bg-[#18181B] px-2.5 py-0.5 text-[11px] font-medium text-[#A1A1AA]">
+            Zero-Knowledge E2EE
+          </span>
+        </div>
+        <p class="mt-2 text-[12px] text-[#71717A]">
+          Create a new encrypted sync space or join an existing space from another device.
         </p>
-      </Card.Content>
-    </Card.Root>
+      </div>
+    </div>
 
-    <Card.Root class="gap-0 py-0">
-      <Card.Header class="px-3.5 py-2.5">
-        <Card.Title class="text-[11px] font-normal text-muted-foreground">JOIN AN EXISTING SPACE</Card.Title>
-      </Card.Header>
-      <Separator />
-      <Card.Content class="gap-2.5 px-3.5 py-3">
-        <Field.Field class="gap-1.5">
-          <Field.Label for="join-uri" class="text-[11px] leading-snug font-normal text-muted-foreground">
-            Pairing link
-          </Field.Label>
-          <Input
-            id="join-uri"
-            bind:value={joinUri}
-            placeholder="kurobar://pair?relay=…&pair=…&token=…"
-            spellcheck="false"
-          />
-        </Field.Field>
+    <div class="rounded-[16px] border border-[#27272A] bg-[#111113] p-4">
+      <div class="text-[11px] font-semibold tracking-[0.06em] text-[#71717A] uppercase">
+        Create a Sync Space
+      </div>
+      <div class="mt-3 flex flex-col gap-2.5 sm:flex-row sm:items-center">
+        <input
+          id="relay-url"
+          bind:value={relayUrl}
+          spellcheck="false"
+          class="h-9 flex-1 rounded-full border border-[#27272A] bg-[#141417] px-4 font-mono text-[12px] text-[#FAFAFA] focus:border-[#3F3F46] focus:outline-none"
+          aria-label="Relay URL"
+        />
+        <Button
+          class="h-9 rounded-full bg-[#FAFAFA] px-5 text-[12px] font-semibold text-[#09090B] hover:bg-white"
+          disabled={busy}
+          onclick={beginPairing}
+        >
+          {busy ? "Creating…" : "Create Space & Pair"}
+        </Button>
+      </div>
+    </div>
+
+    {#if pairing}
+      {@render pairingCard(pairing, pairingStatus)}
+    {/if}
+
+    <div class="rounded-[16px] border border-[#27272A] bg-[#111113] p-4">
+      <div class="text-[11px] font-semibold tracking-[0.06em] text-[#71717A] uppercase">
+        Join an Existing Space
+      </div>
+      <div class="mt-3 flex flex-col gap-2.5 sm:flex-row sm:items-center">
+        <input
+          id="join-uri"
+          bind:value={joinUri}
+          placeholder="kurobar://pair?relay=…&pair=…&token=…"
+          spellcheck="false"
+          class="h-9 flex-1 rounded-full border border-[#27272A] bg-[#141417] px-4 font-mono text-[12px] text-[#FAFAFA] placeholder:text-[#71717A] focus:border-[#3F3F46] focus:outline-none"
+          aria-label="Pairing link"
+        />
         <Button
           variant="outline"
-          size="sm"
-          class="self-start text-xs"
+          class="h-9 rounded-full border-[#27272A] bg-[#1C1C20] px-5 text-[12px] font-medium text-[#FAFAFA] hover:bg-[#27272A]"
           disabled={busy || !joinUri.trim()}
           onclick={beginJoin}
         >
-          {busy ? "Joining…" : "Join a space"}
+          {busy ? "Joining…" : "Join Space"}
         </Button>
-        {#if join}
-          <div class="flex flex-col gap-1">
-            <div class="flex items-center gap-2.5 text-[11px] text-muted-foreground">
-              <span>Verification code</span>
-              <strong class="font-mono text-[22px] tracking-[0.18em] text-foreground">{join.sas}</strong>
-            </div>
-            <p class="text-[11px] leading-snug text-muted-foreground">
-              Compare this code with the host device, then wait for approval.
-            </p>
-          </div>
-        {/if}
-      </Card.Content>
-    </Card.Root>
-
-    {#if pairing}
-      {@render pairingCard(pairing, pairingStatus)}
-    {/if}
+      </div>
+      {#if join}
+        <div class="mt-3 flex items-center gap-3 text-[12px] text-[#A1A1AA]">
+          <span>Verification code:</span>
+          <strong class="font-mono text-[18px] tracking-[0.16em] text-[#FAFAFA]">{join.sas}</strong>
+        </div>
+      {/if}
+    </div>
   </div>
 {:else}
   <div class="flex flex-col gap-4">
-    <Card.Root class="gap-0 py-0">
-      <Card.Header class="px-3.5 py-2.5">
-        <Card.Title class="text-[11px] font-normal text-muted-foreground">STATUS</Card.Title>
-      </Card.Header>
-      <Separator />
-      <Card.Content class="px-3.5 py-3">
-        <div class="grid grid-cols-3 gap-x-[18px] gap-y-3.5">
-          <div>
-            <div class="text-[11px] text-muted-foreground">Connection</div>
-            <div class="mt-1">
-              <Badge variant="outline" class={status.connected ? successBadge : mutedBadge}>
-                {status.connected ? "Online" : "Offline"}
-              </Badge>
-            </div>
-          </div>
-          <div>
-            <div class="text-[11px] text-muted-foreground">Space ID</div>
-            <div class="mt-1 font-mono text-[11px]">{shortId(status.space_id)}</div>
-          </div>
-          <div>
-            <div class="text-[11px] text-muted-foreground">This device</div>
-            <div class="mt-1 text-[13px]">{status.device_name ?? "Not set"}</div>
-          </div>
-          <div>
-            <div class="text-[11px] text-muted-foreground">Queued changes</div>
-            <div class="mt-1 text-[13px]">{status.pending_outbox}</div>
-          </div>
-          <div>
-            <div class="text-[11px] text-muted-foreground">Last sync</div>
-            <div class="mt-1 text-[13px]">{formatTs(status.last_sync_at)}</div>
-          </div>
-          <div>
-            <div class="text-[11px] text-muted-foreground">Sync position</div>
-            <div class="mt-1 text-[13px]">{status.cursor}</div>
-          </div>
-          <div>
-            <div class="text-[11px] text-muted-foreground">Key protection</div>
-            <div class="mt-1 text-[13px]">{protectionLabel(status.protection)}</div>
-          </div>
+    <div class="flex flex-wrap items-center justify-between gap-4 rounded-[16px] border border-[#27272A] bg-[#111113] p-4">
+      <div class="min-w-0">
+        <div class="flex flex-wrap items-center gap-2">
+          <span
+            class={cn(
+              "inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[11px] font-medium",
+              status.connected
+                ? "border-[#10B981]/30 bg-[#052E16]/60 text-[#10B981]"
+                : "border-[#F59E0B]/30 bg-[#422006]/60 text-[#F59E0B]",
+            )}
+          >
+            <span
+              class={cn(
+                "size-1.5 rounded-full",
+                status.connected ? "bg-[#10B981]" : "bg-[#F59E0B]",
+              )}
+            ></span>
+            {status.connected ? "Connected" : "Offline"}
+          </span>
+          <span class="rounded-full border border-[#27272A] bg-[#18181B] px-2.5 py-0.5 text-[11px] font-medium text-[#D4D4D8]">
+            Zero-Knowledge E2EE
+          </span>
         </div>
-        {#if status.error}
-          <p class="mt-3 text-xs text-destructive">{status.error}</p>
+        <p class="mt-2 text-[12px] text-[#A1A1AA]">
+          Space {shortId(status.space_id)} · {protectionLabel(status.protection)} · Last sync {formatTs(status.last_sync_at)}
+        </p>
+        {#if report}
+          <p class="mt-1 text-[11px] text-[#10B981]">{report}</p>
         {/if}
-        <div class="mt-4 flex items-center gap-2.5">
-          <Button size="sm" class="text-xs" disabled={busy} onclick={runSync}>
-            {busy ? "Syncing…" : "Sync now"}
+        {#if status.error}
+          <p class="mt-1 text-[11px] text-destructive">{status.error}</p>
+        {/if}
+      </div>
+
+      <div class="flex items-center gap-2">
+        <Button
+          variant="outline"
+          class="h-9 rounded-full border-[#27272A] bg-[#1C1C20] px-4 text-[12px] font-medium text-[#FAFAFA] hover:bg-[#27272A]"
+          disabled={busy}
+          onclick={runSync}
+        >
+          {busy ? "Syncing…" : "Sync now"}
+        </Button>
+        {#if !pairing}
+          <Button
+            class="h-9 rounded-full bg-[#FAFAFA] px-4 text-[12px] font-semibold text-[#09090B] hover:bg-white"
+            disabled={busy}
+            onclick={beginPairing}
+          >
+            Pair Device
           </Button>
-          <Button variant="outline" size="sm" class="text-xs" disabled={busy} onclick={beginPairing}>
-            Pair a new device
-          </Button>
-          {#if report}<span class="text-xs text-success">{report}</span>{/if}
-        </div>
-      </Card.Content>
-    </Card.Root>
+        {/if}
+      </div>
+    </div>
 
     {#if pairing}
       {@render pairingCard(pairing, pairingStatus)}
     {/if}
 
-    <Card.Root class="gap-0 py-0">
-      <Card.Header class="px-3.5 py-2.5">
-        <Card.Title class="text-[11px] font-normal text-muted-foreground">DEVICES</Card.Title>
-      </Card.Header>
-      <Separator />
+    <div class="rounded-[16px] border border-[#27272A] bg-[#111113] p-4">
+      <div class="mb-3 text-[11px] font-semibold tracking-[0.06em] text-[#71717A] uppercase">
+        Paired Devices · {devices.length}
+      </div>
+
       {#if devices.length === 0}
-        <Card.Content class="px-3.5 py-6 text-center text-xs text-muted-foreground">
-          No devices found.
-        </Card.Content>
+        <div class="py-4 text-center text-[12px] text-[#71717A]">No devices found.</div>
       {:else}
-        <Card.Content class="flex flex-col gap-1.5 px-3.5 py-3">
+        <div class="divide-y divide-[#1F1F23]">
           {#each devices as device (device.id)}
             <div
               class={cn(
-                "flex items-center justify-between gap-3 rounded-xl border border-border bg-background px-3 py-2.5",
-                device.revoked_at && "opacity-55",
+                "flex items-center justify-between gap-3 py-3 first:pt-1 last:pb-1",
+                device.revoked_at && "opacity-50",
               )}
             >
-              <div class="flex min-w-0 items-center gap-2.5">
-                <span
-                  class={cn(
-                    "size-2 shrink-0 rounded-full bg-muted-foreground/70",
-                    device.id === status.device_id &&
-                      status.connected &&
-                      "bg-success shadow-[0_0_8px_color-mix(in_srgb,var(--success)_35%,transparent)]",
-                  )}
-                ></span>
-                <div class="min-w-0">
-                  <div class="flex items-center gap-2 text-[13px] font-semibold">
-                    {device.name}
-                    {#if device.id === status.device_id}
-                      <Badge variant="outline" class={mutedBadge}>This device</Badge>
-                    {/if}
-                    {#if device.revoked_at}
-                      <Badge variant="outline" class={warningBadge}>Revoked</Badge>
-                    {/if}
-                  </div>
-                  <div class="mt-0.5 text-[11px] text-muted-foreground">
-                    {device.platform} · {shortId(device.id)} · Last seen {device.last_seen_at ?? "Never"}
-                  </div>
+              <div class="min-w-0">
+                <div class="flex items-center gap-2 text-[13px] font-semibold text-[#FAFAFA]">
+                  <span>{device.name}</span>
+                  {#if device.id === status.device_id}
+                    <span class="rounded-full border border-[#27272A] bg-[#18181B] px-2 py-0.5 text-[10px] font-medium text-[#A1A1AA]">
+                      This device
+                    </span>
+                  {/if}
+                  {#if device.revoked_at}
+                    <span class="rounded-full border border-[#F59E0B]/30 bg-[#422006]/60 px-2 py-0.5 text-[10px] font-medium text-[#F59E0B]">
+                      Revoked
+                    </span>
+                  {/if}
+                </div>
+                <div class="mt-0.5 text-[12px] text-[#A1A1AA]">
+                  {device.platform} · Last seen {device.last_seen_at ?? "Never"}
                 </div>
               </div>
+
               {#if device.id !== status.device_id && !device.revoked_at}
                 <Button
                   variant="outline"
-                  size="sm"
-                  class="h-7 px-2.5 text-xs"
+                  class="h-8 rounded-full border-[#27272A] bg-[#1C1C20] px-3.5 text-[12px] font-medium text-[#FAFAFA] hover:bg-[#27272A]"
                   disabled={busy}
                   onclick={() => askRevoke(device)}
                 >
@@ -509,9 +497,9 @@
               {/if}
             </div>
           {/each}
-        </Card.Content>
+        </div>
       {/if}
-    </Card.Root>
+    </div>
   </div>
 {/if}
 
