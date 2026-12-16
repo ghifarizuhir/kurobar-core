@@ -12,7 +12,7 @@
   },
   "dependencies": {
     "@tauri-apps/api": "^2.2.0",
-    "kurobar-ui": "https://github.com/ghifarizuhir/kurobar-ui/archive/refs/tags/v0.9.1.tar.gz"
+    "kurobar-ui": "https://github.com/ghifarizuhir/kurobar-ui/archive/refs/tags/v0.9.2.tar.gz"
   },
   "devDependencies": {
     "@internationalized/date": "^3.12.0",
