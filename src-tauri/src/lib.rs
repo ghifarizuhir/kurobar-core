@@ -81,8 +81,8 @@ pub fn run() {
                 config_dir: app_data.clone(),
             });
             app.manage(pomodoro::PomodoroState::new(app_data.clone()));
-            pomodoro::spawn_pomodoro_ticker(app.handle().clone());
             app.manage(voice::VoiceRuntime::new(app_data));
+            pomodoro::spawn_pomodoro_ticker(app.handle().clone());
 
             if let Some(main_win) = app.get_webview_window("main") {
                 let _ = main_win.set_ignore_cursor_events(false);

@@ -488,6 +488,9 @@ pub fn spawn_pomodoro_ticker(app: AppHandle) {
             let _ = app.emit("pomodoro-updated", &snapshot);
             if let Some(done) = completion {
                 let _ = app.emit("pomodoro-completed", &done);
+                if crate::voice::announce_pomodoro_completion(&app, &done) {
+                    eprintln!("[PERF][POMODORO] completion_announced");
+                }
             }
         }
     });

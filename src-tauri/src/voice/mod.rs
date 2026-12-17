@@ -2,7 +2,7 @@
 
 use crate::ai_usage;
 use crate::platform::PlatformState;
-use crate::pomodoro::{self, PomodoroAction, PomodoroSnapshot};
+use crate::pomodoro::{self, PomodoroAction, PomodoroCompletion, PomodoroSnapshot};
 use crate::storage::{self, StorageState};
 use base64::{engine::general_purpose::STANDARD as BASE64, Engine as _};
 use serde::{Deserialize, Serialize};
@@ -51,6 +51,7 @@ pub struct AgentJsonResponse {
 
 pub struct VoiceRuntime {
     pub cancelled: Arc<AtomicBool>,
+    pub busy: Arc<AtomicBool>,
     pub config_dir: PathBuf,
     pub rec_process: Arc<Mutex<Option<Child>>>,
     pub rec_path: Arc<Mutex<Option<PathBuf>>>,
@@ -61,10 +62,53 @@ impl VoiceRuntime {
     pub fn new(config_dir: PathBuf) -> Self {
         Self {
             cancelled: Arc::new(AtomicBool::new(false)),
+            busy: Arc::new(AtomicBool::new(false)),
             config_dir,
             rec_process: Arc::new(Mutex::new(None)),
             rec_path: Arc::new(Mutex::new(None)),
             tts_process: Arc::new(Mutex::new(None)),
+        }
+    }
+
+    pub fn is_busy(&self) -> bool {
+        self.busy.load(Ordering::SeqCst)
+            || self.rec_path.lock().map_or(false, |guard| guard.is_some())
+            || self
+                .rec_process
+                .lock()
+                .map_or(false, |guard| guard.is_some())
+            || self
+                .tts_process
+                .lock()
+                .map_or(false, |guard| guard.is_some())
+    }
+}
+
+struct VoiceBusyGuard {
+    busy: Option<Arc<AtomicBool>>,
+}
+
+impl VoiceBusyGuard {
+    fn arm(busy: &Arc<AtomicBool>) -> Self {
+        busy.store(true, Ordering::SeqCst);
+        Self {
+            busy: Some(Arc::clone(busy)),
+        }
+    }
+
+    fn hold(busy: Arc<AtomicBool>) -> Self {
+        Self { busy: Some(busy) }
+    }
+
+    fn disarm(&mut self) {
+        self.busy = None;
+    }
+}
+
+impl Drop for VoiceBusyGuard {
+    fn drop(&mut self) {
+        if let Some(busy) = self.busy.take() {
+            busy.store(false, Ordering::SeqCst);
         }
     }
 }
@@ -310,6 +354,7 @@ fn kill_child_slot(slot: &Arc<Mutex<Option<Child>>>) {
 
 fn cancel_recording(runtime: &VoiceRuntime) {
     runtime.cancelled.store(true, Ordering::SeqCst);
+    runtime.busy.store(false, Ordering::SeqCst);
     kill_child_slot(&runtime.rec_process);
     kill_child_slot(&runtime.tts_process);
     #[cfg(target_os = "windows")]
@@ -395,6 +440,7 @@ fn wait_child_or_cancel(
     app: &AppHandle,
     tts_slot: &Arc<Mutex<Option<Child>>>,
     cancelled: &Arc<AtomicBool>,
+    emits_state: bool,
     child: Child,
 ) {
     if let Ok(mut guard) = tts_slot.lock() {
@@ -422,7 +468,7 @@ fn wait_child_or_cancel(
             }
         };
         if done {
-            if !cancelled.load(Ordering::SeqCst) {
+            if emits_state && !cancelled.load(Ordering::SeqCst) {
                 let _ = app.emit("voice-state", VoiceState::Idle);
             }
             break;
@@ -434,15 +480,21 @@ fn spawn_tts_playback(
     app: AppHandle,
     tts_slot: Arc<Mutex<Option<Child>>>,
     cancelled: Arc<AtomicBool>,
+    busy: Arc<AtomicBool>,
+    emits_state: bool,
     text: String,
 ) {
     kill_child_slot(&tts_slot);
     if text.trim().is_empty() {
-        let _ = app.emit("voice-state", VoiceState::Idle);
+        busy.store(false, Ordering::SeqCst);
+        if emits_state {
+            let _ = app.emit("voice-state", VoiceState::Idle);
+        }
         return;
     }
 
     std::thread::spawn(move || {
+        let _busy_guard = VoiceBusyGuard::hold(busy);
         let mp3_path = std::env::temp_dir().join("notch-tts-reply.mp3");
         let _ = std::fs::remove_file(&mp3_path);
         let voice = pick_neural_voice(&text);
@@ -526,7 +578,7 @@ fn spawn_tts_playback(
             });
 
             if let Ok(child) = player {
-                wait_child_or_cancel(&app, &tts_slot, &cancelled, child);
+                wait_child_or_cancel(&app, &tts_slot, &cancelled, emits_state, child);
                 let _ = std::fs::remove_file(&mp3_path);
                 return;
             }
@@ -561,8 +613,8 @@ fn spawn_tts_playback(
         ));
 
         if let Ok(child) = fallback_res {
-            wait_child_or_cancel(&app, &tts_slot, &cancelled, child);
-        } else if !cancelled.load(Ordering::SeqCst) {
+            wait_child_or_cancel(&app, &tts_slot, &cancelled, emits_state, child);
+        } else if emits_state && !cancelled.load(Ordering::SeqCst) {
             let _ = app.emit("voice-state", VoiceState::Idle);
         }
     });
@@ -645,6 +697,7 @@ pub fn voice_start_listening(
         }
     }
 
+    runtime.busy.store(true, Ordering::SeqCst);
     let _ = app.emit("voice-state", VoiceState::Listening);
     Ok(())
 }
@@ -672,6 +725,7 @@ pub fn voice_stop_barge_in(
     {
         let _ = win_mci::cmd("close notchmic");
     }
+    runtime.busy.store(false, Ordering::SeqCst);
     let _ = app.emit("voice-state", VoiceState::Idle);
     Ok(())
 }
@@ -683,6 +737,8 @@ pub async fn voice_stop_and_send(app: AppHandle) -> Result<VoiceReply, String> {
     let cancel_flag = Arc::clone(&runtime.cancelled);
     let config_dir = runtime.config_dir.clone();
     let tts_slot = Arc::clone(&runtime.tts_process);
+    let busy = Arc::clone(&runtime.busy);
+    let mut busy_guard = VoiceBusyGuard::arm(&busy);
 
     stop_recording_gracefully(&runtime.rec_process);
     let wav_path = runtime
@@ -718,7 +774,8 @@ pub async fn voice_stop_and_send(app: AppHandle) -> Result<VoiceReply, String> {
     let Some(api_key) = load_openrouter_key(&config_dir) else {
         let msg = "Add an OpenRouter API key in Settings to use voice replies.".to_string();
         let _ = app.emit("voice-state", VoiceState::Speaking);
-        spawn_tts_playback(app.clone(), tts_slot, cancel_flag, msg.clone());
+        busy_guard.disarm();
+        spawn_tts_playback(app.clone(), tts_slot, cancel_flag, busy, true, msg.clone());
         return Ok(VoiceReply {
             state: VoiceState::Speaking,
             transcript: "Voice message recorded".to_string(),
@@ -765,7 +822,8 @@ pub async fn voice_stop_and_send(app: AppHandle) -> Result<VoiceReply, String> {
     };
 
     let _ = app.emit("voice-state", VoiceState::Speaking);
-    spawn_tts_playback(app, tts_slot, cancel_flag, reply_text.clone());
+    busy_guard.disarm();
+    spawn_tts_playback(app, tts_slot, cancel_flag, busy, true, reply_text.clone());
 
     Ok(VoiceReply {
         state: VoiceState::Speaking,
@@ -785,6 +843,8 @@ pub async fn voice_submit_prompt(
     let cancel_flag = Arc::clone(&runtime.cancelled);
     let config_dir = runtime.config_dir.clone();
     let tts_slot = Arc::clone(&runtime.tts_process);
+    let busy = Arc::clone(&runtime.busy);
+    let mut busy_guard = VoiceBusyGuard::arm(&busy);
 
     let _ = app.emit("voice-state", VoiceState::Thinking);
 
@@ -848,7 +908,8 @@ pub async fn voice_submit_prompt(
     }
 
     let _ = app.emit("voice-state", VoiceState::Speaking);
-    spawn_tts_playback(app, tts_slot, cancel_flag, reply_text.clone());
+    busy_guard.disarm();
+    spawn_tts_playback(app, tts_slot, cancel_flag, busy, true, reply_text.clone());
 
     Ok(VoiceReply {
         state: VoiceState::Speaking,
@@ -856,6 +917,48 @@ pub async fn voice_submit_prompt(
         reply: reply_text,
         action_taken,
     })
+}
+
+pub fn pomodoro_completion_message(completion: &PomodoroCompletion) -> String {
+    use crate::pomodoro::PomodoroPhase;
+    match (completion.completed, completion.next) {
+        (PomodoroPhase::Focus, PomodoroPhase::ShortBreak) => {
+            "Focus session complete. Time for a short break.".to_string()
+        }
+        (PomodoroPhase::Focus, PomodoroPhase::LongBreak) => {
+            "Focus session complete. Time for a long break.".to_string()
+        }
+        (PomodoroPhase::ShortBreak, PomodoroPhase::Focus) => {
+            "Short break complete. Ready for the next focus session.".to_string()
+        }
+        (PomodoroPhase::LongBreak, PomodoroPhase::Focus) => {
+            "Long break complete. Ready for the next focus session.".to_string()
+        }
+        _ => "Pomodoro timer complete.".to_string(),
+    }
+}
+
+fn announce_proactive(app: &AppHandle, text: String) -> bool {
+    let Some(runtime) = app.try_state::<VoiceRuntime>() else {
+        return false;
+    };
+    if text.trim().is_empty() || runtime.is_busy() {
+        return false;
+    }
+    runtime.cancelled.store(false, Ordering::SeqCst);
+    runtime.busy.store(true, Ordering::SeqCst);
+    let tts_slot = Arc::clone(&runtime.tts_process);
+    let cancelled = Arc::clone(&runtime.cancelled);
+    let busy = Arc::clone(&runtime.busy);
+    spawn_tts_playback((*app).clone(), tts_slot, cancelled, busy, false, text);
+    true
+}
+
+pub fn announce_pomodoro_completion(
+    app: &AppHandle,
+    completion: &PomodoroCompletion,
+) -> bool {
+    announce_proactive(app, pomodoro_completion_message(completion))
 }
 
 #[cfg(test)]
@@ -1056,6 +1159,61 @@ mod tests {
         .unwrap();
         assert_eq!(ctx.intent, "query_context");
         assert_eq!(ctx.argument.as_deref(), Some("battery"));
+    }
+
+    #[test]
+    fn formats_pomodoro_completion_messages() {
+        use crate::pomodoro::{PomodoroCompletion, PomodoroPhase};
+
+        assert_eq!(
+            pomodoro_completion_message(&PomodoroCompletion {
+                completed: PomodoroPhase::Focus,
+                next: PomodoroPhase::ShortBreak,
+            }),
+            "Focus session complete. Time for a short break."
+        );
+        assert_eq!(
+            pomodoro_completion_message(&PomodoroCompletion {
+                completed: PomodoroPhase::Focus,
+                next: PomodoroPhase::LongBreak,
+            }),
+            "Focus session complete. Time for a long break."
+        );
+        assert_eq!(
+            pomodoro_completion_message(&PomodoroCompletion {
+                completed: PomodoroPhase::ShortBreak,
+                next: PomodoroPhase::Focus,
+            }),
+            "Short break complete. Ready for the next focus session."
+        );
+        assert_eq!(
+            pomodoro_completion_message(&PomodoroCompletion {
+                completed: PomodoroPhase::LongBreak,
+                next: PomodoroPhase::Focus,
+            }),
+            "Long break complete. Ready for the next focus session."
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn voice_runtime_reports_busy_while_tts_slot_or_flag_is_active() {
+        let runtime = VoiceRuntime::new(std::env::temp_dir());
+        assert!(!runtime.is_busy());
+
+        let child = Command::new("sleep").arg("30").spawn().unwrap();
+        *runtime.tts_process.lock().unwrap() = Some(child);
+        assert!(runtime.is_busy());
+        kill_child_slot(&runtime.tts_process);
+        assert!(!runtime.is_busy());
+
+        runtime.busy.store(true, Ordering::SeqCst);
+        assert!(runtime.is_busy());
+        runtime.busy.store(false, Ordering::SeqCst);
+        assert!(!runtime.is_busy());
+
+        *runtime.rec_path.lock().unwrap() = Some(std::env::temp_dir().join("busy.wav"));
+        assert!(runtime.is_busy());
     }
 
     #[cfg(unix)]
