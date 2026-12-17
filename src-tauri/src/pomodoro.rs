@@ -26,7 +26,7 @@ pub enum PomodoroStatus {
     Paused,
 }
 
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum PomodoroAction {
     Start,
@@ -334,44 +334,13 @@ impl PomodoroState {
             inner: Arc::new(Mutex::new(PomodoroInner { config, engine })),
         }
     }
-}
 
-fn load_config(path: &Path) -> PomodoroConfig {
-    let Ok(raw) = std::fs::read_to_string(path) else {
-        return PomodoroConfig::default();
-    };
-    serde_json::from_str::<PomodoroConfig>(&raw)
-        .unwrap_or_default()
-        .sanitized()
-}
-
-fn save_config(path: &Path, config: &PomodoroConfig) -> Result<(), String> {
-    if let Some(parent) = path.parent() {
-        std::fs::create_dir_all(parent).map_err(|e| format!("create pomodoro dir failed: {e}"))?;
-    }
-    let json = serde_json::to_string_pretty(config)
-        .map_err(|e| format!("serialize pomodoro config failed: {e}"))?;
-    std::fs::write(path, json).map_err(|e| format!("write pomodoro config failed: {e}"))
-}
-
-#[tauri::command]
-pub fn get_pomodoro_state(state: State<'_, PomodoroState>) -> Result<PomodoroSnapshot, String> {
-    let guard = state
-        .inner
-        .lock()
-        .map_err(|_| "pomodoro lock poisoned".to_string())?;
-    Ok(guard.engine.snapshot(Utc::now()))
-}
-
-#[tauri::command]
-pub fn pomodoro_action(
-    app: AppHandle,
-    state: State<'_, PomodoroState>,
-    action: PomodoroAction,
-) -> Result<PomodoroSnapshot, String> {
-    let now = Utc::now();
-    let (snapshot, config_changed) = {
-        let mut guard = state
+    pub fn apply_action_at(
+        &self,
+        action: PomodoroAction,
+        now: DateTime<Utc>,
+    ) -> Result<(PomodoroSnapshot, Option<PomodoroConfig>), String> {
+        let mut guard = self
             .inner
             .lock()
             .map_err(|_| "pomodoro lock poisoned".to_string())?;
@@ -394,15 +363,66 @@ pub fn pomodoro_action(
         } else {
             None
         };
-        (snap, cfg)
-    };
+        Ok((snap, cfg))
+    }
 
+    pub fn snapshot_at(&self, now: DateTime<Utc>) -> Result<PomodoroSnapshot, String> {
+        let guard = self
+            .inner
+            .lock()
+            .map_err(|_| "pomodoro lock poisoned".to_string())?;
+        Ok(guard.engine.snapshot(now))
+    }
+}
+
+fn load_config(path: &Path) -> PomodoroConfig {
+    let Ok(raw) = std::fs::read_to_string(path) else {
+        return PomodoroConfig::default();
+    };
+    serde_json::from_str::<PomodoroConfig>(&raw)
+        .unwrap_or_default()
+        .sanitized()
+}
+
+fn save_config(path: &Path, config: &PomodoroConfig) -> Result<(), String> {
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent).map_err(|e| format!("create pomodoro dir failed: {e}"))?;
+    }
+    let json = serde_json::to_string_pretty(config)
+        .map_err(|e| format!("serialize pomodoro config failed: {e}"))?;
+    std::fs::write(path, json).map_err(|e| format!("write pomodoro config failed: {e}"))
+}
+
+pub fn snapshot_pomodoro(state: &PomodoroState) -> Result<PomodoroSnapshot, String> {
+    state.snapshot_at(Utc::now())
+}
+
+pub fn apply_pomodoro_action(
+    app: &AppHandle,
+    state: &PomodoroState,
+    action: PomodoroAction,
+) -> Result<PomodoroSnapshot, String> {
+    let (snapshot, config_changed) = state.apply_action_at(action, Utc::now())?;
     if let Some(cfg) = config_changed {
         let _ = save_config(&state.config_path, &cfg);
         let _ = app.emit("pomodoro-config-updated", &cfg);
     }
     let _ = app.emit("pomodoro-updated", &snapshot);
     Ok(snapshot)
+}
+
+#[tauri::command]
+pub fn get_pomodoro_state(state: State<'_, PomodoroState>) -> Result<PomodoroSnapshot, String> {
+    snapshot_pomodoro(state.inner())
+}
+
+#[tauri::command]
+pub fn pomodoro_action(
+    app: AppHandle,
+    state: State<'_, PomodoroState>,
+    action: PomodoroAction,
+) -> Result<PomodoroSnapshot, String> {
+    apply_pomodoro_action(&app, state.inner(), action)
 }
 
 #[tauri::command]
@@ -551,6 +571,42 @@ mod tests {
         engine.apply_action(PomodoroAction::Skip, end);
         assert_eq!(engine.snapshot(end).phase, PomodoroPhase::Focus);
         assert_eq!(engine.snapshot(end).session, 1);
+    }
+
+    #[test]
+    fn state_apply_action_reports_config_changes_for_preset_and_task() {
+        let t0 = Utc.with_ymd_and_hms(2026, 12, 16, 10, 0, 0).unwrap();
+        let dir = std::env::temp_dir().join(format!(
+            "kurobar-pomodoro-state-test-{}",
+            std::process::id()
+        ));
+        let state = PomodoroState::new(dir.clone());
+
+        let (snap, cfg) = state
+            .apply_action_at(PomodoroAction::SetPreset { minutes: 45 }, t0)
+            .unwrap();
+        assert_eq!(snap.focus_mins, 45);
+        assert_eq!(snap.formatted, "45:00");
+        assert_eq!(cfg.unwrap().focus_mins, 45);
+
+        let (snap, cfg) = state
+            .apply_action_at(PomodoroAction::Start, t0)
+            .unwrap();
+        assert_eq!(snap.status, PomodoroStatus::Running);
+        assert!(cfg.is_none());
+
+        let (snap, cfg) = state
+            .apply_action_at(
+                PomodoroAction::SetTask {
+                    label: "Write report".to_string(),
+                },
+                t0,
+            )
+            .unwrap();
+        assert_eq!(snap.task_label, "Write report");
+        assert_eq!(cfg.unwrap().task_label, "Write report");
+
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]

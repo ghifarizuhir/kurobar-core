@@ -2,6 +2,7 @@
 
 use crate::ai_usage;
 use crate::platform::PlatformState;
+use crate::pomodoro::{self, PomodoroAction, PomodoroSnapshot};
 use crate::storage::{self, StorageState};
 use base64::{engine::general_purpose::STANDARD as BASE64, Engine as _};
 use serde::{Deserialize, Serialize};
@@ -116,7 +117,7 @@ pub fn build_openrouter_audio_payload(model: &str, wav_base64: &str) -> serde_js
         "messages": [
             {
                 "role": "system",
-                "content": "You are VectorBot, a voice-first desktop assistant. Transcribe the user's audio and return ONLY valid JSON with keys: transcript (string), intent (\"reminder\" | \"note\" | \"media_control\" | \"volume_control\" | \"query_context\" | \"chat\"), argument (string or null), reply (1-2 short spoken sentences in the same language as the user). Rules for argument: reminder -> \"20 min stretch\" or \"14:30 dentist\"; note -> text to save; media_control -> \"play_pause\" | \"next\" | \"prev\" | \"shuffle\" | \"repeat\"; volume_control -> \"mute\" | \"unmute\" | \"up\" | \"down\" | \"0\"..\"100\"; query_context -> \"reminders\" | \"notes\" | \"battery\" | \"ai_usage\" | \"media\" | \"all\"."
+                "content": "You are VectorBot, a voice-first desktop assistant. Transcribe the user's audio and return ONLY valid JSON with keys: transcript (string), intent (\"reminder\" | \"note\" | \"media_control\" | \"volume_control\" | \"pomodoro_control\" | \"query_context\" | \"chat\"), argument (string or null), reply (1-2 short spoken sentences in the same language as the user). Rules for argument: reminder -> \"20 min stretch\" or \"14:30 dentist\"; note -> text to save; media_control -> \"play_pause\" | \"next\" | \"prev\" | \"shuffle\" | \"repeat\"; volume_control -> \"mute\" | \"unmute\" | \"up\" | \"down\" | \"0\"..\"100\"; pomodoro_control -> \"start\" | \"start <minutes>\" | \"pause\" | \"resume\" | \"toggle\" | \"reset\" | \"skip\" | \"status\" | \"set_preset <minutes>\" | \"set_task <label>\"; query_context -> \"reminders\" | \"notes\" | \"battery\" | \"ai_usage\" | \"media\" | \"all\"."
             },
             {
                 "role": "user",
@@ -138,6 +139,114 @@ pub fn parse_agent_json(raw: &str) -> Option<AgentJsonResponse> {
         .map(|s| s.trim().trim_end_matches("```").trim())
         .unwrap_or(trimmed);
     serde_json::from_str::<AgentJsonResponse>(stripped).ok()
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum PomodoroVoiceCommand {
+    Start { minutes: Option<u32> },
+    Pause,
+    Toggle,
+    Reset,
+    Skip,
+    SetPreset { minutes: u32 },
+    SetTask { label: String },
+    Status,
+}
+
+fn parse_minutes(text: &str) -> Option<u32> {
+    text.split_whitespace().find_map(|token| {
+        let digits: String = token.chars().take_while(|c| c.is_ascii_digit()).collect();
+        if digits.is_empty() {
+            None
+        } else {
+            digits.parse().ok()
+        }
+    })
+}
+
+pub fn parse_pomodoro_command(arg: &str) -> Option<PomodoroVoiceCommand> {
+    let trimmed = arg.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    let mut parts = trimmed.splitn(2, char::is_whitespace);
+    let head = parts.next().unwrap_or("").to_lowercase();
+    let rest = parts.next().unwrap_or("").trim();
+    match head.as_str() {
+        "start" | "begin" | "focus" => Some(PomodoroVoiceCommand::Start {
+            minutes: parse_minutes(rest),
+        }),
+        "resume" | "continue" => Some(PomodoroVoiceCommand::Start { minutes: None }),
+        "pause" | "stop" => Some(PomodoroVoiceCommand::Pause),
+        "toggle" => Some(PomodoroVoiceCommand::Toggle),
+        "reset" | "restart" => Some(PomodoroVoiceCommand::Reset),
+        "skip" | "next" => Some(PomodoroVoiceCommand::Skip),
+        "status" | "remaining" | "time" => Some(PomodoroVoiceCommand::Status),
+        "set_preset" | "preset" => parse_minutes(rest)
+            .map(|minutes| PomodoroVoiceCommand::SetPreset { minutes }),
+        "set_task" | "task" | "label" => {
+            if rest.is_empty() {
+                None
+            } else {
+                Some(PomodoroVoiceCommand::SetTask {
+                    label: rest.to_string(),
+                })
+            }
+        }
+        _ => None,
+    }
+}
+
+pub fn pomodoro_actions_for_command(command: PomodoroVoiceCommand) -> Vec<PomodoroAction> {
+    match command {
+        PomodoroVoiceCommand::Start {
+            minutes: Some(minutes),
+        } => vec![
+            PomodoroAction::SetPreset { minutes },
+            PomodoroAction::Start,
+        ],
+        PomodoroVoiceCommand::Start { minutes: None } => vec![PomodoroAction::Start],
+        PomodoroVoiceCommand::Pause => vec![PomodoroAction::Pause],
+        PomodoroVoiceCommand::Toggle => vec![PomodoroAction::Toggle],
+        PomodoroVoiceCommand::Reset => vec![PomodoroAction::Reset],
+        PomodoroVoiceCommand::Skip => vec![PomodoroAction::Skip],
+        PomodoroVoiceCommand::SetPreset { minutes } => {
+            vec![PomodoroAction::SetPreset { minutes }]
+        }
+        PomodoroVoiceCommand::SetTask { label } => vec![PomodoroAction::SetTask { label }],
+        PomodoroVoiceCommand::Status => Vec::new(),
+    }
+}
+
+pub fn format_pomodoro_status(snapshot: &PomodoroSnapshot, indonesian: bool) -> String {
+    use crate::pomodoro::{PomodoroPhase, PomodoroStatus};
+    let phase_en = match snapshot.phase {
+        PomodoroPhase::Focus => "Focus",
+        PomodoroPhase::ShortBreak => "Short break",
+        PomodoroPhase::LongBreak => "Long break",
+    };
+    let phase_id = match snapshot.phase {
+        PomodoroPhase::Focus => "Fokus",
+        PomodoroPhase::ShortBreak => "Istirahat pendek",
+        PomodoroPhase::LongBreak => "Istirahat panjang",
+    };
+    if indonesian {
+        match snapshot.status {
+            PomodoroStatus::Running => {
+                format!("{phase_id} sedang berjalan, sisa {}.", snapshot.formatted)
+            }
+            PomodoroStatus::Paused => format!("{phase_id} dijeda di {}.", snapshot.formatted),
+            PomodoroStatus::Ready => format!("{phase_id} siap selama {}.", snapshot.formatted),
+        }
+    } else {
+        match snapshot.status {
+            PomodoroStatus::Running => {
+                format!("{phase_en} is running with {} left.", snapshot.formatted)
+            }
+            PomodoroStatus::Paused => format!("{phase_en} is paused at {}.", snapshot.formatted),
+            PomodoroStatus::Ready => format!("{phase_en} is ready for {}.", snapshot.formatted),
+        }
+    }
 }
 
 pub fn load_openrouter_key(config_dir: &Path) -> Option<String> {
@@ -782,6 +891,129 @@ mod tests {
             audio["messages"][1]["content"][1]["input_audio"]["format"],
             "wav"
         );
+        assert!(audio["messages"][0]["content"]
+            .as_str()
+            .unwrap()
+            .contains("pomodoro_control"));
+    }
+
+    #[test]
+    fn parses_pomodoro_voice_commands() {
+        assert_eq!(
+            parse_pomodoro_command("start"),
+            Some(PomodoroVoiceCommand::Start { minutes: None })
+        );
+        assert_eq!(
+            parse_pomodoro_command("Start 45 minutes"),
+            Some(PomodoroVoiceCommand::Start { minutes: Some(45) })
+        );
+        assert_eq!(
+            parse_pomodoro_command("resume"),
+            Some(PomodoroVoiceCommand::Start { minutes: None })
+        );
+        assert_eq!(
+            parse_pomodoro_command("pause"),
+            Some(PomodoroVoiceCommand::Pause)
+        );
+        assert_eq!(
+            parse_pomodoro_command("toggle"),
+            Some(PomodoroVoiceCommand::Toggle)
+        );
+        assert_eq!(
+            parse_pomodoro_command("reset"),
+            Some(PomodoroVoiceCommand::Reset)
+        );
+        assert_eq!(
+            parse_pomodoro_command("skip"),
+            Some(PomodoroVoiceCommand::Skip)
+        );
+        assert_eq!(
+            parse_pomodoro_command("status"),
+            Some(PomodoroVoiceCommand::Status)
+        );
+        assert_eq!(
+            parse_pomodoro_command("set_preset 50m"),
+            Some(PomodoroVoiceCommand::SetPreset { minutes: 50 })
+        );
+        assert_eq!(
+            parse_pomodoro_command("set_task Write report"),
+            Some(PomodoroVoiceCommand::SetTask {
+                label: "Write report".to_string()
+            })
+        );
+        assert_eq!(parse_pomodoro_command("dance"), None);
+    }
+
+    #[test]
+    fn maps_pomodoro_commands_to_actions() {
+        assert_eq!(
+            pomodoro_actions_for_command(PomodoroVoiceCommand::Start {
+                minutes: Some(45)
+            }),
+            vec![
+                PomodoroAction::SetPreset { minutes: 45 },
+                PomodoroAction::Start
+            ]
+        );
+        assert_eq!(
+            pomodoro_actions_for_command(PomodoroVoiceCommand::Start { minutes: None }),
+            vec![PomodoroAction::Start]
+        );
+        assert_eq!(
+            pomodoro_actions_for_command(PomodoroVoiceCommand::Pause),
+            vec![PomodoroAction::Pause]
+        );
+        assert_eq!(
+            pomodoro_actions_for_command(PomodoroVoiceCommand::SetTask {
+                label: "Deep work".to_string()
+            }),
+            vec![PomodoroAction::SetTask {
+                label: "Deep work".to_string()
+            }]
+        );
+        assert_eq!(
+            pomodoro_actions_for_command(PomodoroVoiceCommand::Status),
+            vec![]
+        );
+    }
+
+    #[test]
+    fn formats_pomodoro_status_in_english_and_indonesian() {
+        use crate::pomodoro::{PomodoroPhase, PomodoroSnapshot, PomodoroStatus};
+
+        let mut snap = PomodoroSnapshot {
+            phase: PomodoroPhase::Focus,
+            status: PomodoroStatus::Running,
+            remaining_secs: 1453,
+            total_secs: 1500,
+            formatted: "24:13".to_string(),
+            progress: 0.03,
+            session: 1,
+            sessions_before_long: 4,
+            focus_mins: 25,
+            short_break_mins: 5,
+            task_label: "Deep work".to_string(),
+        };
+        assert_eq!(
+            format_pomodoro_status(&snap, false),
+            "Focus is running with 24:13 left."
+        );
+        assert_eq!(
+            format_pomodoro_status(&snap, true),
+            "Fokus sedang berjalan, sisa 24:13."
+        );
+
+        snap.phase = PomodoroPhase::ShortBreak;
+        snap.status = PomodoroStatus::Ready;
+        snap.formatted = "05:00".to_string();
+        assert_eq!(
+            format_pomodoro_status(&snap, false),
+            "Short break is ready for 05:00."
+        );
+        assert_eq!(
+            format_pomodoro_status(&snap, true),
+            "Istirahat pendek siap selama 05:00."
+        );
     }
 
     #[test]
@@ -858,6 +1090,60 @@ pub fn compute_target_volume(current_pct: u8, arg: &str) -> Option<u8> {
     } else {
         None
     }
+}
+
+fn is_indonesian_reply(parsed: &AgentJsonResponse) -> bool {
+    pick_neural_voice(&parsed.transcript) == "id-ID-GadisNeural"
+        || pick_neural_voice(&parsed.reply) == "id-ID-GadisNeural"
+}
+
+fn execute_pomodoro_voice(
+    app: &AppHandle,
+    parsed: &AgentJsonResponse,
+    arg_str: &str,
+) -> (String, String) {
+    let Some(command) = parse_pomodoro_command(arg_str) else {
+        let reply = if is_indonesian_reply(parsed) {
+            "Saya bisa memulai, menjeda, mereset, atau melewati timer Pomodoro, dan memberi tahu sisa waktunya.".to_string()
+        } else {
+            "I can start, pause, reset, or skip your Pomodoro timer, and tell you how much time is left.".to_string()
+        };
+        return (reply, "openrouter_audio_reply".to_string());
+    };
+
+    let state = app.state::<pomodoro::PomodoroState>();
+    if command == PomodoroVoiceCommand::Status {
+        return match pomodoro::snapshot_pomodoro(state.inner()) {
+            Ok(snapshot) => (
+                format_pomodoro_status(&snapshot, is_indonesian_reply(parsed)),
+                "pomodoro_status".to_string(),
+            ),
+            Err(err) => {
+                eprintln!("[PERF][VOICE] pomodoro_status_err: {err}");
+                (
+                    "I couldn't read the Pomodoro timer.".to_string(),
+                    "openrouter_audio_reply".to_string(),
+                )
+            }
+        };
+    }
+
+    for action in pomodoro_actions_for_command(command) {
+        if let Err(err) = pomodoro::apply_pomodoro_action(app, state.inner(), action) {
+            eprintln!("[PERF][VOICE] pomodoro_action_err: {err}");
+            return (
+                format!("I couldn't update the Pomodoro timer. {err}"),
+                "openrouter_audio_reply".to_string(),
+            );
+        }
+    }
+    let reply = if parsed.reply.trim().is_empty() {
+        "Done.".to_string()
+    } else {
+        parsed.reply.clone()
+    };
+    eprintln!("[PERF][VOICE] pomodoro_control arg={arg_str:?}");
+    (reply, "pomodoro_controlled".to_string())
 }
 
 async fn execute_agent_intent(
@@ -958,9 +1244,9 @@ async fn execute_agent_intent(
             }
             (parsed.reply.clone(), "volume_controlled".to_string())
         }
+        "pomodoro_control" | "pomodoro" => execute_pomodoro_voice(app, parsed, arg_str),
         "query_context" => {
-            let is_id = pick_neural_voice(&parsed.transcript) == "id-ID-GadisNeural"
-                || pick_neural_voice(&parsed.reply) == "id-ID-GadisNeural";
+            let is_id = is_indonesian_reply(parsed);
             let target = arg_str.to_lowercase();
             let mut parts: Vec<String> = Vec::new();
 
